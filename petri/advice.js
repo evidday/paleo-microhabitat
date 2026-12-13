@@ -1,76 +1,36 @@
-// What makes sense right now: ties the numbers in the dish to the targets on the field. Pure queries, no state writes.
+// Reads the position for the player: what can be done now and what is worth trying. Never writes state.
 ;(function() {
     'use strict'
-    var C = petriConfig, R = petriRules, B = petriBattle
-    var ONTO = { sugar: 'бусину', water: 'колбу', yeast: 'гантель' }
+    var C = petriConfig, R = petriRules, D = petriDish
 
-    // Rivals that a mushroom from the dish can reach this turn.
-    function foes(g, p) {
-        var near = R.reach(g, p)
-        return g.tiles.filter(function(t) { return near[t.id] && t.unit && !t.unit.core && t.unit.owner !== p })
-    }
-    function drop(g, p, mask, v, to) {
-        return B.power(g, B.muster(g, { id: -1, unit: { id: -1, owner: p, mask: mask, mass: v } }, to))
-    }
-    function wins(f) { return f[0].total > f[1].total }
+    function prize(t) { return t.kind === 'beads' ? R.beadText(t.amount) : t.kind === 'bite' ? 'укус −' + t.amount : 'гриб ' + t.amount }
 
-    // The smallest grey mushroom that eats this rival, or 0 when even the top rank is not enough.
-    function need(g, p, to) {
-        for (var v = C.minPlant; v <= C.maxValue; v *= 2) if (wins(drop(g, p, 0, v, to))) return v
-        return 0
+    // The verdict over every place while a mushroom is in hand.
+    function verdicts(g, p, c) {
+        return R.places(g).map(function(t) {
+            var what = R.deed(p, c, t), foe = t.unit && t.unit.owner !== p
+            return { tile: t.id, what: what, text: what === 'attack' ? 'побьёт' : what === 'put' ? 'встать' : what === 'merge' ? 'срастить' : what === 'swap' ? 'поменять' : foe ? 'нужен ' + R.need(c.c, t.unit) : 'твой' }
+        })
+    }
+    // Every place where something can be done with what lies in the dish.
+    function open(g, p) {
+        if (g.players[p].sent >= C.plants) return []
+        return R.places(g).filter(function(t) { return g.players[p].cells.some(function(c) { return c && R.deed(p, c, t) }) }).map(function(t) { return t.id })
     }
 
-    // Small signs over reachable rivals: the number to grow, or the go-ahead if it is already in the dish.
-    function signs(g, p) {
-        return foes(g, p).map(function(t) {
-            var ready = g.players[p].cells.some(function(c) { return c && c.v >= C.minPlant && wins(drop(g, p, c.c, c.v, t)) }), v = need(g, p, t)
-            return { tile: t.id, good: ready, text: ready ? 'съешь!' : v ? 'нужен ' + v : '' }
-        }).filter(function(s) { return s.text })
-    }
-
-    function price(t) { return (t.unit.core ? 1000 : 0) + t.unit.mass }
-
+    // One sensible thing to do now, in words and as a gesture.
     function next(g, p) {
-        var pl = g.players[p], best = null, near = foes(g, p)
-        function offer(value, text, from, to) { if (!best || value > best.value) best = { value: value, text: text, cue: { from: from, to: to } } }
-        pl.cells.forEach(function(c, i) {
-            if (!c || c.v < C.minPlant) return
-            near.forEach(function(t) {
-                var f = drop(g, p, c.c, c.v, t)
-                if (wins(f)) offer(price(t) * 10 - c.v, 'Тащи ' + c.v + ' на врага: ' + f[0].total + ' против ' + f[1].total, { zone: 'dish', id: i }, { zone: 'field', id: t.id })
-            })
-        })
-        g.tiles.forEach(function(from) {
-            if (!from.unit || from.unit.owner !== p) return
-            R.actions(g, from).forEach(function(a) {
-                if (a.kind !== 'attack') return
-                var t = g.tiles[a.to], f = B.power(g, B.muster(g, from, t))
-                if (wins(f)) offer(price(t) * 10 + 1, 'Веди гриб на врага: ' + f[0].total + ' против ' + f[1].total, { zone: 'field', id: from.id }, { zone: 'field', id: t.id })
-            })
-        })
-        if (best) { best.kind = 'fight'; return best }
-
-        // Any free useful hex beside the colony, the one nearest to the rival mother first.
-        var reach = R.reach(g, p), goal = g.tiles[g.bases[1 - p]]
-        var soil = g.tiles.filter(function(t) { return reach[t.id] && !t.unit && t.owner !== p && C.yields[t.kind] }).sort(function(a, b) { return R.distance(a, goal) - R.distance(b, goal) || a.id - b.id })[0]
-        var cell = -1
-        pl.cells.forEach(function(c, i) { if (c && c.v >= C.minPlant && (cell < 0 || c.v > pl.cells[cell].v)) cell = i })
-        var grab = soil && cell >= 0 && { kind: 'plant', text: 'Тащи ' + pl.cells[cell].v + ' на ' + ONTO[soil.kind] + ': ' + gift(soil.kind), cue: { from: { zone: 'dish', id: cell }, to: { zone: 'field', id: soil.id } } }
-        if (grab && !g.tiles.some(function(t) { return t.unit && !t.unit.core && t.unit.owner === p })) return grab
-        if (pl.moves > 0) {
-            var weak = near.map(function(t) { return { t: t, v: need(g, p, t) } }).filter(function(x) { return x.v }).sort(function(a, b) { return a.v - b.v || price(b.t) - price(a.t) })[0]
-            return { kind: 'slide', text: weak ? 'Срасти ' + weak.v + ' и съешь врага' : cell < 0 ? 'Сращивай одинаковые до ' + C.minPlant : 'Сращивай: больше число, сильнее гриб' }
+        var a = petriBot.choose(g), t, c
+        if (a.type === 'P_SLIDE') return { kind: 'slide', dir: a.dir, text: 'Сдвинь чашку: одинаковые срастутся' }
+        if (a.type === 'P_ROLL') return { kind: 'roll', text: 'Роллни: выпадут ' + C.rollSize + ' гриба' }
+        if (a.type === 'P_END') return { kind: 'end', text: g.players[p].sent ? 'Готово. Жми стрелку' : 'Бить нечем. Копи и жми стрелку' }
+        t = g.tiles[a.tile]; c = g.players[p].cells[a.cell]
+        var what = R.deed(p, c, t)
+        return {
+            kind: 'plant', cue: { from: { zone: 'dish', id: a.cell }, to: { zone: 'field', id: a.tile } },
+            text: what === 'attack' ? 'С кем драться? ' + (c.v < t.unit.mass * 2 ? 'Козырь ' : 'Твой ') + c.v + ' побьёт ' + t.unit.mass : what === 'put' ? 'Выбери место. Удержишь, получишь награду' : 'Своего можно усилить'
         }
-        if (grab) return grab
-        var walk = null
-        g.tiles.forEach(function(from) {
-            if (walk || !from.unit || from.unit.owner !== p) return
-            var a = R.actions(g, from).find(function(x) { var t = g.tiles[x.to]; return x.kind === 'move' && t.owner !== p && C.yields[t.kind] })
-            if (a) walk = { kind: 'act', text: 'Веди гриб на ' + ONTO[g.tiles[a.to].kind] + ': ' + gift(g.tiles[a.to].kind), cue: { from: { zone: 'field', id: from.id }, to: { zone: 'field', id: a.to } } }
-        })
-        return walk || { kind: 'end', text: 'Жми стрелку: земля даст новые сдвиги' }
     }
-    function gift(kind) { return R.gainText(kind, C.yields[kind]) + (kind === 'yeast' ? ' всем твоим' : ' каждый ход') }
 
-    window.petriAdvice = { signs: signs, next: next, need: need }
+    window.petriAdvice = { prize: prize, verdicts: verdicts, open: open, next: next }
 })()

@@ -1,9 +1,9 @@
 // The fight on stage: replays a petriBattle result in its own big dish. Visual only.
 ;(function() {
     'use strict'
-    var C = petriConfig, M = petriModels, R = C.battle.radius, OPEN = 1100, CLOSE = 2100, FADE = 240, FREEZE = 90
+    var C = petriConfig, M = petriModels, R = C.battle.radius, OPEN = 900, CLOSE = 1500, FADE = 240, FREEZE = 90
     var WORDS = { ram: ['БОНК!', 'БДЫЩЬ!', 'ТЫДЫЩ!'], belly: ['БОИНЬК!', 'ПУЗОМ!', 'БУМС!'], spit: ['ТЬФУ!', 'ПЛЮХ!', 'ХАРК!'], slap: ['ШЛЁП!', 'ЛЯСЬ!'], flail: ['ТЫК!', 'ПЛЮМ!'], core: ['БА-БАХ!'], mold: ['ЧАВК!', 'ХРУМ!'] }
-    var gl, kit, reduced, env, pool = null, show = null, last = 0
+    var gl, kit, reduced, env, pool = null, show = null, last = 0, ended = -9999
 
     function ease(k) { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k) }
     function mix(a, b, k) { return a + (b - a) * k }
@@ -19,7 +19,8 @@
         var fight = petriBattle.fight(list, force, true), main = [0, 1].map(function(s) { return list.find(function(x) { return x.side === s && x.main }) })
         pool.sim = petriFluid.create(80)
         show = {
-            force: force, list: list, fight: fight, t: now, clock: 0, speed: 1, step: -1, fx: [], words: [], wordAt: 0, said: 0, freeze: 0, jolt: -9999, tick: 0,
+            force: force, list: list, fight: fight, t: now, clock: 0, speed: now - ended < 1500 ? 1.8 : 1,   // fights in a row go faster
+            step: -1, fx: [], words: [], wordAt: 0, said: 0, freeze: 0, jolt: -9999, tick: 0,
             cast: fight.army.map(function(a, i) { return { blows: 0, drift: (i * 37 % 10 - 5) * 0.5 } }),
             tints: main.map(function(x) { return tint(x.owner, x.mask) }), owners: main.map(function(x) { return x.owner })
         }
@@ -133,7 +134,7 @@
         })
     }
 
-    // Strength of both sides melts while they fight; below it stands what it was made of.
+    // Strength of both sides; below the winner stands the reason.
     function drawForces(ctx, canvas, rect, total, start, finished) {
         var ratio = canvas.width / (rect.width || 1), top = gl.project([0, 0, -R]), side = gl.project([R, 0, 0]), wide = rect.width > rect.height * 1.1
         var big = Math.max(30, Math.min(64, rect.height * 0.08)), small = Math.max(14, big * 0.34)
@@ -144,17 +145,18 @@
         ctx.textBaseline = 'middle'
         ;[0, 1].forEach(function(s) {
             var f = show.force[s], right = s !== +show.flip, mold = show.owners[s] === 2, half = (rect.width - (side.x - rect.width / 2) * 2) / 4
-            var lines = [[show.list.some(function(x) { return x.side === s && x.main && x.core }) ? 'грибница' : mold ? 'плесень' : 'гриб', f.own], ['Плевун', f.help], ['умение', f.skill], ['гантели', f.land]].filter(function(l) { return l[1] })
+            var lines = s !== show.fight.winner ? [] : !f.trump ? ['вдвое больше'] : ['козырь:', C.abilities[C.classes.find(function(c) { return show.list[s].mask & c && show.list[1 - s].mask & C.beats[c] })]]
             var x = wide ? (right ? rect.width - Math.max(70, half) : Math.max(70, half)) : rect.width * (right ? 0.75 : 0.25)
             var y = wide ? rect.height * 0.4 : Math.max(big, top.y - big - lines.length * small * 1.35 - 12)
             var won = finished && s === show.fight.winner
             ctx.globalAlpha = finished && !won ? 0.3 : 1
             ctx.fillStyle = mold ? '#111416' : show.owners[s] ? '#3a44ee' : '#d9200f'
             ctx.font = '400 ' + big * (won && !reduced ? 1.15 : 1) + 'px Russo, sans-serif'
-            ctx.fillText(String(Math.ceil(f.total * total[s] / Math.max(0.01, start[s]))), x, y)
+            // The winner stays whole, the loser melts down to nothing.
+            ctx.fillText(String(s === show.fight.winner ? f.own : Math.ceil(f.own * total[s] / Math.max(0.01, start[s]))), x, y)
             ctx.font = '400 ' + small + 'px Russo, sans-serif'
             ctx.fillStyle = '#4a5559'
-            if (lines.length > 1) lines.forEach(function(l, i) { ctx.fillText(l[0] + (i ? ' +' : ' ') + l[1], x, y + big * 0.85 + i * small * 1.35) })
+            lines.forEach(function(l, i) { var wing = ctx.measureText(l).width / 2 + 8; ctx.fillText(l, Math.max(wing, Math.min(rect.width - wing, x)), y + big * 0.85 + i * small * 1.35) })
         })
     }
 
@@ -164,7 +166,7 @@
         if (age > OPEN && (now > show.freeze || reduced)) show.clock += dt * show.speed
         var at = Math.min(frames.length - 1, show.clock / 1000 / C.battle.step), step = Math.floor(at), part = at - step
         while (show.step < step) strike(++show.step, now)
-        var finished = show.clock >= show.length, after = finished ? (show.end = show.end || now, (now - show.end) * (show.speed > 1 ? 2 : 1)) : 0
+        var finished = show.clock >= show.length, after = finished ? (show.end = show.end || now, (now - show.end) * Math.min(2, show.speed)) : 0
         if (finished && !show.flooded) { show.flooded = true; paint(0.07, show.fight.winner); petriSound.play('cheer') }
         else if (!finished && age > OPEN && !show.open) { show.open = true; paint(0) }
 
@@ -211,6 +213,7 @@
         show.leave = after
         if (after < CLOSE) return true
         show = null
+        ended = now
         return false
     }
 

@@ -1,3 +1,15 @@
-# SMASH ROOM
-Published static game. Source and tests: main branch, src/index.html.
-Previous Paleo Microhabitat remains in Git history; local backup created before replacement.
+# SMASH ROOM v0.24
+
+Локально откройте `src/index.html`: установка и сборка не нужны.
+
+Роллни три случайных гриба и соединяй одинаковые, как в 2048. Потом выбери одно из трёх мест на столе: бусины, укус или новый гриб. Продержись там до своего хода и получишь награду. Под каждым врагом видно, чем его выгнать. **Цель: съесть чужую грибницу.**
+
+«С другом»: на одном экране или по ссылке. Хозяин держит вкладку открытой. Некоторые сети ограничивают P2P.
+
+## Проверки
+- `node tests/run-petri.cjs`: правила, бой, 200 партий ботов с повтором и проверка, что решения влияют на исход.
+- `node tests/run-nursery.cjs`: старые тесты архивной v21 (перезаписывает два файла результатов в `tests/`).
+
+Автотесты не доказывают удовольствие или баланс для людей. Правила: `DESIGN.md`.
+
+Архивы v21 (`src/world-v21.html`), v18, v17, v16, v15, v12 и legacy сохранены. Исходная Paleo сохранена локально и в истории Git. Основа: [ludenio/WebGameTemplateForAgents](https://github.com/ludenio/WebGameTemplateForAgents), MIT. PeerJS — MIT. [Impeccable](https://github.com/pbakaus/impeccable) и [Taste Skill](https://github.com/leonxlnx/taste-skill) установлены для дизайна и не входят в игровой runtime.
