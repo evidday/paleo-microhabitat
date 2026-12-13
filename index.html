@@ -1,6 +1,110 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17392f"><title>SMASH ROOM — вырасти свою банду</title><link rel="stylesheet" href="nursery/style.css?v=21.1"></head>
-<body><section id="setup"></section><main id="game" hidden><header id="hud"></header><button id="notice" type="button" aria-label="Фаза игры и действия соседа"></button><nav id="tabs" aria-label="База и земли"></nav><div class="game-layout"><section id="scene" aria-label="Единая поляна: два питомника, общая карта и общая драка"><canvas id="scene-canvas" aria-hidden="true"></canvas><canvas id="scene-labels" aria-hidden="true" hidden></canvas><div id="scene-targets"></div></section><section id="hand" aria-label="Карты грибов в руке"></section><aside id="inspection"></aside></div></main><footer id="footer"></footer><div id="merge-pop" aria-live="polite"></div><aside id="host-narrator" aria-live="polite" hidden></aside><section id="development" hidden></section><section id="incoming-trade" hidden></section><div id="room-banner" hidden></div><dialog id="collection-dialog"></dialog><section id="pass" hidden></section><section id="vs" hidden aria-label="Армии перед боем"></section>
-<section id="opponent-turn" hidden></section><dialog id="history-dialog"></dialog><dialog id="replace-item-dialog"></dialog><dialog id="danger-dialog"></dialog><dialog id="rules"><button id="close-rules">Закрыть ×</button><h2>Отбей. Разрастись. Удержи.</h2><p>Цель: два из трёх флагов и победа в решающем бою. Захвати любые два флага, затем выиграй решающий бой, сохранив их. Третью поляну освобождать не нужно. Если сосед не нападает, на твою сильную грибницу идут дикие.</p><ol><li><b>Земля:</b> один участок за раунд, 2 перегноя. Даёт доход со следующего утра. Флажки — цель, обычная земля — деньги на армию.</li><li><b>Бойцы:</b> пять предложений. Три одинаковых автоматически срастаются. 1 спора обновляет набор. Щиты против взрывов, прыгуны против стрелков, лекарям нужна защита.</li><li><b>Ход готов:</b> соперник готовится, затем бой за оспоренный участок. Без спора — новое утро.</li></ol><p>В отряде можно вернуть погибшего за 2 споры или прокачать бойца: уровни 5/10/15/20/25. Один приём за раунд. «Спор тебе в суп» за 1 спору сбивает удержание соседа, один раз за партию.</p><p>Влажная земля лечит, но скользкая. Перегной даёт больше дохода и усиливает ближний бой. Споры увеличивают дальность. Отталкивание или скольжение может сбросить в настоящий провал. Погибший возвращает свои споры и отрастает через раунд.</p><p>Шесть бойцов выходят в бой, три ждут в резерве. Нажми мать-грибницу: расстановка, прокачка и предметы. Выбери бойца → «Предмет». После 30 раундов — ничья. Комната живёт, пока хозяин держит вкладку.</p><small>Архив: <a href="world-v18.html">v18</a> · <a href="world-v17.html">v17</a></small></dialog>
-<dialog id="sell-dialog"><h2>Убрать гриба из состава?</h2><p>Он уйдёт навсегда. Вы получите 1🌿 независимо от тира. Карта в руку не возвращается.</p><button id="cancel-sell">Оставить</button><button id="confirm-sell" class="danger">Продать · +1🌿</button></dialog>
-<script src="store/store.js?v=21.1"></script><script src="config/colony.js?v=21.1"></script><script src="config/scene.js?v=21.1"></script><script src="ui/lowPolyGL.js?v=21.1"></script><script src="ui/mushroomModel.js?v=21.1"></script><script src="ui/combatRig.js?v=21.1"></script><script src="systems/battleSystem.js?v=21.1"></script><script src="core/config.js?v=21.1"></script><script src="core/gardenMaps.js?v=21.1"></script><script src="core/gardenKingdoms.js?v=21.1"></script><script src="core/gardenCharacters.js?v=21.1"></script><script src="vendor/peerjs-1.5.5.min.js"></script><script src="nursery/config.js?v=21.1"></script><script src="nursery/combat.js?v=21.1"></script><script src="nursery/rules.js?v=21.1"></script><script src="nursery/map.js?v=21.1"></script><script src="nursery/system.js?v=21.1"></script><script src="nursery/bot.js?v=21.1"></script><script src="nursery/world.js?v=21.1"></script><script src="nursery/icons.js?v=21.1"></script><script src="nursery/models.js?v=21.1"></script><script src="nursery/view.js?v=21.1"></script><script src="nursery/guide.js?v=21.1"></script><script src="nursery/room.js?v=21.1"></script><script src="nursery/ui.js?v=21.1"></script><script src="nursery/music.js?v=21.1"></script><script src="nursery/main.js?v=21.1"></script></body></html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>SMASH ROOM: война в чашке Петри</title>
+<link rel="stylesheet" href="petri/style.css?v=22">
+</head>
+<body>
+<section id="setup">
+  <div class="title">
+    <h1>Smash Room</h1>
+    <div class="start">
+      <button type="button" id="play" class="main">Играть</button>
+      <button type="button" id="with-friend">С другом</button>
+    </div>
+    <p id="no-webgl" hidden>Этот браузер не умеет показывать 3D. Открой игру в свежем Chrome, Edge, Firefox или Safari.</p>
+  </div>
+  <svg class="petri" viewBox="0 0 560 560" aria-hidden="true">
+    <defs>
+      <linearGradient id="w1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2301f"/><stop offset="1" stop-color="#ffb199"/></linearGradient>
+      <linearGradient id="w2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffc917"/><stop offset="1" stop-color="#fff1b8"/></linearGradient>
+      <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5a35f0"/><stop offset="1" stop-color="#c3b6ff"/></linearGradient>
+      <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#17bfe6"/><stop offset="1" stop-color="#c8f3ff"/></linearGradient>
+    </defs>
+    <circle cx="280" cy="292" r="262" fill="#8d9797" opacity=".3"/>
+    <circle cx="280" cy="280" r="262" fill="#eef0ef" stroke="#fff" stroke-width="10"/>
+    <circle cx="280" cy="280" r="240" fill="#e2e5e3" stroke="#b9c2c2" stroke-width="2"/>
+    <path d="M280 40a240 240 0 0 0-120 448c20-60 90-70 80-130s60-70 30-130 30-110 10-188Z" fill="url(#w1)" opacity=".85"/>
+    <path d="M280 40a240 240 0 0 1 132 440c-30-40-40-100-100-110s-20-80-30-130 18-120-2-200Z" fill="url(#c1)" opacity=".85"/>
+    <g fill="#16191b"><circle cx="278" cy="300" r="46"/><circle cx="236" cy="272" r="17"/><circle cx="318" cy="262" r="20"/><circle cx="326" cy="330" r="15"/><circle cx="246" cy="344" r="19"/><circle cx="282" cy="240" r="13"/></g>
+    <g fill="#f3f6f2"><ellipse cx="264" cy="298" rx="11" ry="8"/><ellipse cx="294" cy="298" rx="11" ry="8"/></g>
+    <g fill="#16191b"><circle cx="266" cy="300" r="4"/><circle cx="292" cy="300" r="4"/></g>
+    <path d="M140 250v-60h50v60Z" fill="#fff4e2"/><path d="M98 198c0-84 134-84 134 0Z" fill="url(#w2)"/><circle cx="154" cy="222" r="9" fill="#fff"/><circle cx="177" cy="222" r="9" fill="#fff"/><circle cx="156" cy="224" r="4"/><circle cx="175" cy="224" r="4"/>
+    <path d="M372 250v-60h50v60Z" fill="#fff4e2"/><path d="M336 198 397 84l61 114Z" fill="url(#c2)"/><circle cx="386" cy="222" r="9" fill="#fff"/><circle cx="409" cy="222" r="9" fill="#fff"/><circle cx="388" cy="224" r="4"/><circle cx="407" cy="224" r="4"/>
+  </svg>
+</section>
+
+<main id="game" hidden>
+  <section id="scene" aria-label="Лаборатория: твоя чашка Петри, общее поле и чашка соперника">
+    <canvas id="scene-canvas"></canvas>
+    <canvas id="scene-labels" aria-hidden="true"></canvas>
+  </section>
+  <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
+  <p id="say" aria-live="polite"><span></span><small></small></p>
+  <p id="toast" hidden></p>
+  <button type="button" id="bin" hidden aria-label="Выбросить гриб, потратив ход"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+  <button type="button" id="end" aria-label="Закончить ход"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+  <div class="sr">
+    <p id="status" role="status"></p>
+    <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
+    <span id="flasks"></span>
+  </div>
+</main>
+
+<dialog id="rules" closedby="any" aria-labelledby="rules-title">
+  <h2 id="rules-title">Как съесть соседа</h2>
+  <ul>
+    <li><b>Цель:</b> дойти грибом по полю до чужой грибницы и съесть её.</li>
+    <li>Число на грибе это его сила. Сдвигай чашку: одинаковые срастаются, и число растёт.</li>
+    <li>От 8 тащи гриб из чашки на поле. На пустую клетку: захватит. На врага: бой. На своего такого же: числа сложатся.</li>
+    <li>В бою побеждает большее число. Над врагом написано, какой гриб его съест.</li>
+    <li>Захваченная клетка помогает сразу и каждый ход: бусина +1 сдвиг, колба +1 краска, гантель +2 силы всем твоим грибам.</li>
+    <li>Краска из колбы даёт грибу умение: Задира сильнее в атаке, Панцирь в защите, Плевун помогает друзьям издалека, Знахарь лечит раненых рядом.</li>
+    <li>Чёрная плесень ест всех. Чем дольше игра, тем её больше.</li>
+  </ul>
+  <button type="button" class="close main">Понятно</button>
+</dialog>
+
+<dialog id="friend" closedby="any" aria-labelledby="friend-title">
+  <h2 id="friend-title">Игра с другом</h2>
+  <div class="start"><button type="button" id="one-screen">На одном экране</button><button type="button" id="by-link">По ссылке</button></div>
+  <p id="room-text" role="status"></p>
+  <div id="room-link" hidden><button type="button" id="copy-link" class="main">Скопировать ссылку</button></div>
+  <button type="button" class="close">Закрыть</button>
+</dialog>
+
+<dialog id="over" aria-labelledby="over-title">
+  <h2 id="over-title"></h2><p id="over-text"></p>
+  <button type="button" id="again" class="main">Новая партия</button>
+</dialog>
+
+<script src="store/store.js?v=22"></script>
+<script src="config/colony.js?v=22"></script>
+<script src="config/scene.js?v=22"></script>
+<script src="ui/lowPolyGL.js?v=22"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=22"></script>
+<script src="nursery/config.js?v=22"></script>
+<script src="nursery/icons.js?v=22"></script>
+<script src="nursery/music.js?v=22"></script>
+<script src="petri/config.js?v=22"></script>
+<script src="petri/dish.js?v=22"></script>
+<script src="petri/rules.js?v=22"></script>
+<script src="petri/battle.js?v=22"></script>
+<script src="petri/system.js?v=22"></script>
+<script src="petri/advice.js?v=22"></script>
+<script src="petri/bot.js?v=22"></script>
+<script src="petri/fluid.js?v=22"></script>
+<script src="petri/gl.js?v=22"></script>
+<script src="petri/models.js?v=22"></script>
+<script src="petri/sound.js?v=22"></script>
+<script src="petri/mascot.js?v=22"></script>
+<script src="petri/arena.js?v=22"></script>
+<script src="petri/view.js?v=22"></script>
+<script src="petri/room.js?v=22"></script>
+<script src="petri/ui.js?v=22"></script>
+<script src="petri/main.js?v=22"></script>
+</body>
+</html>
