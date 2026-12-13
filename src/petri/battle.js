@@ -6,44 +6,14 @@
 
     function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) }
 
-    // Who comes to the fight: both rivals in full, and nobody else, so the numbers on the field are the numbers
-    // of the fight. The only helpers are spitters: that is their skill, half of the squad from up to two hexes away.
-    function muster(g, from, to) {
-        var list = []
-        function add(t, side, main) {
-            var u = t.unit, share = main ? u.mass : Math.floor(u.mass * B.helpShare)
-            if (share >= 1) list.push({ id: u.id, tile: t.id, owner: u.owner, mask: u.mask, share: share, side: side, main: main, core: !!u.core })
-        }
-        add(from, 0, true)
-        add(to, 1, true)
-        g.tiles.forEach(function(t) {
-            var u = t.unit
-            if (!u || u.core || !(u.mask & C.SPIT) || t === from || t === to) return
-            var side = u.owner === from.unit.owner ? 0 : u.owner === to.unit.owner ? 1 : -1
-            if (side >= 0 && petriRules.distance(t, to) <= 2) add(t, side, false)
-        })
-        return list
+    // One mushroom against one mushroom; each turns into a squad for the show.
+    function muster(from, to) {
+        return [from, to].map(function(t, side) { var u = t.unit; return { id: u.id, tile: t.id, owner: u.owner, mask: u.mask, share: u.mass, side: side, main: true, core: false } })
     }
-
-    function weight(x, foes) {
-        var w = 1
-        if (x.mask & C.BRAWL && x.side === 0) w *= B.worth.attack
-        if (x.mask & C.SHIELD && x.side === 1) w *= B.worth.defend
-        if (x.mask & C.HEAL && foes.some(function(f) { return f.owner === 2 })) w *= B.worth.healMold
-        return w
-    }
-    // Strength of both sides and what it is made of. The bigger total always wins; a tie keeps the defender.
-    function power(g, list) {
-        return [0, 1].map(function(side) {
-            var mine = list.filter(function(x) { return x.side === side }), foes = list.filter(function(x) { return x.side !== side })
-            var main = mine.find(function(x) { return x.main }), p = { own: main.share, help: 0, skill: 0, land: petriRules.land(g, main.owner) }
-            mine.forEach(function(x) {
-                if (!x.main) p.help += x.share
-                p.skill += Math.round(x.share * weight(x, foes)) - x.share
-            })
-            p.total = p.own + p.help + p.skill + p.land
-            return p
-        })
+    // What the arena writes beside each side: the number, and whether the attacker came with a trump colour.
+    function power(a, d) {
+        var trump = petriRules.hunts(a.mask, d.mask)
+        return [{ own: a.mass, trump: trump, total: a.mass * (trump ? 2 : 1) }, { own: d.mass, trump: false, total: d.mass }]
     }
 
     function recruits(list, push) {
@@ -53,12 +23,12 @@
             for (var i = 0; i < n; i++) {
                 var hp = x.share / n, f = {
                     id: out.length, unit: x.id, owner: x.owner, mask: x.mask, side: x.side, core: x.core, hp: hp, max: hp,
-                    hit: hp * B.hit * (x.mask & C.BRAWL ? B.brawl : 1) * (x.core ? 0.5 : 1) * push[x.side], range: x.mask & C.SPIT ? B.spitRange : B.reach,
-                    speed: x.core ? 0 : x.owner === 2 ? B.speed * 0.7 : x.mask & C.BRAWL ? B.speed * 1.25 : B.speed, wait: 0, care: 0.4, x: 0, y: 0
+                    hit: hp * B.hit * push[x.side], range: x.mask & C.SPIT ? B.spitRange : B.reach,
+                    speed: x.core ? 0 : x.owner === 2 ? B.speed * 0.7 : x.mask & C.BRAWL ? B.speed * 1.25 : B.speed, wait: 0, x: 0, y: 0
                 }
                 f.wait = (f.id * 7 % 5) * 0.08
                 out.push(f)
-                rows[x.side][x.mask & (C.SPIT | C.HEAL) && !(x.mask & (C.SHIELD | C.BRAWL)) ? 1 : 0].push(f)
+                rows[x.side][x.mask === C.SPIT ? 1 : 0].push(f)
             }
         })
         rows.forEach(function(side, s) {
@@ -91,22 +61,12 @@
         function alive(side) { return army.some(function(f) { return f.side === side && f.hp > 0 }) }
         frame([])
         for (var s = 0; s < steps; s++) {
-            var living = army.filter(function(f) { return f.hp > 0 }), events = [], wounds = {}, cures = {}
+            var living = army.filter(function(f) { return f.hp > 0 }), events = [], wounds = {}
             living.forEach(function(f) {
                 f.wait -= dt
                 var foe = null, best = Infinity
                 living.forEach(function(e) { if (e.side !== f.side) { var d = distance(f, e); if (d < best) { best = d; foe = e } } })
                 if (!foe) return
-                f.care -= dt
-                if (f.mask & C.HEAL && f.care <= 0) {
-                    var friend = living.filter(function(a) { return a.side === f.side && a.hp < a.max * 0.95 && distance(a, f) < B.healRange })
-                        .sort(function(a, b) { return a.hp / a.max - b.hp / b.max || a.id - b.id })[0]
-                    if (friend) {
-                        cures[friend.id] = (cures[friend.id] || 0) + f.max * B.heal
-                        f.care = B.healPause
-                        events.push({ kind: 'heal', from: f.id, to: friend.id, amount: f.max * B.heal })
-                    }
-                }
                 var reach = f.range + (foe.core ? 0.5 : 0) + (f.core ? 0.6 : 0)
                 if (best > reach) {
                     var go = Math.min(f.speed * dt, best - reach * 0.95)
@@ -118,7 +78,7 @@
                     // The mother sweeps around herself; mold smothers two at once.
                     if (f.core || f.owner === 2) living.forEach(function(e) { if (e !== foe && e.side !== f.side && victims.length < (f.core ? 3 : 2) && distance(f, e) < reach + 0.4) victims.push(e) })
                     victims.forEach(function(v) {
-                        wounds[v.id] = (wounds[v.id] || 0) + f.hit * (v.mask & C.SHIELD ? B.armor : 1) * (v.owner === 2 && f.mask & C.HEAL ? B.healVsMold : 1)
+                        wounds[v.id] = (wounds[v.id] || 0) + f.hit
                         events.push({ kind: f.range > 1 ? 'spit' : 'hit', from: f.id, to: v.id })
                     })
                 }
@@ -126,7 +86,7 @@
             living.forEach(function(f) {
                 f.x += f.nx || 0; f.y += f.ny || 0
                 f.nx = f.ny = 0
-                f.hp = Math.min(f.max, f.hp + (cures[f.id] || 0)) - (wounds[f.id] || 0)
+                f.hp = f.hp - (wounds[f.id] || 0)
                 if (f.hp < 0.05) { f.hp = 0; events.push({ kind: 'fall', to: f.id }) }
             })
             for (var i = 0; i < living.length; i++) for (var j = i + 1; j < living.length; j++) {

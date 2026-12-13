@@ -3,156 +3,104 @@ globalThis.window = globalThis
 var path = require('path'), src = path.join(__dirname, '..', 'src')
 ;['store/store.js', 'petri/config.js', 'petri/dish.js', 'petri/rules.js', 'petri/battle.js', 'petri/system.js', 'petri/advice.js', 'petri/bot.js']
     .forEach(function(f) { require(path.join(src, f)) })
-var C = petriConfig, D = petriDish, R = petriRules, passed = 0, failed = 0
+var C = petriConfig, D = petriDish, R = petriRules, S = C.SHIELD, B = C.BRAWL, P = C.SPIT, passed = 0, failed = 0, id = 5000
 function ok(value, text) { if (value) passed++; else { failed++; console.log('FAIL:', text) } }
 function start(seed) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START'); return store.state.petri }
-function row(list) { var id = 0, cells = list.map(function(t) { return t && { id: ++id, v: t[0], c: t[1] } }); while (cells.length < 16) cells.push(null); return cells }
-function unit(owner, mask, mass) { return { id: 900 + mass + mask, owner: owner, mask: mask, mass: mass, max: mass, core: false, acted: false } }
-function clear(g) { g.tiles.forEach(function(t) { if (!t.unit || !t.unit.core) t.unit = null }) }
+function row(list) { var cells = list.map(function(t) { return t && { id: ++id, v: t[0], c: t[1] } }); while (cells.length < 16) cells.push(null); return cells }
+function unit(owner, mask, mass) { return { id: ++id, owner: owner, mask: mask, mass: mass, max: mass, core: false } }
+function stand(g, tile, p, mask, mass) { g.tiles[tile].unit = unit(p, mask, mass); g.tiles[tile].owner = p }
+function filled(pl) { return pl.cells.filter(Boolean).length }
 
-// --- dish
-var s = D.slide(row([[2, 0], [2, 0], [4, 0], null]), 'left')
-ok(s.cells[0].v === 4 && s.cells[1].v === 4 && !s.cells[2], 'A move merges each pair once')
-ok(D.slide(row([[2, 0], [2, 0], [2, 0], [2, 0]]), 'right').cells[3].v === 4, 'Slides towards the chosen wall')
-;[8, 16, 32].forEach(function(v) {
-    var x = D.slide(row([[v, C.BRAWL], [v, C.SPIT]]), 'left')
-    ok(!x.changed && x.blocked.length === 1, v + ' + ' + v + ' of different colours must not merge')
-})
-s = D.slide(row([[64, C.BRAWL], [64, C.SPIT]]), 'left')
-ok(s.cells[0].v === 128 && s.cells[0].c === (C.BRAWL | C.SPIT) && s.merges[0].hybrid, '64 + 64 of different colours make a hybrid')
-ok(D.slide(row([[16, C.HEAL], [16, 0]]), 'left').cells[0].c === C.HEAL, 'Grey takes the colour of its partner')
-ok(!D.canMerge({ v: 256, c: 0 }, { v: 256, c: 0 }), 'Top rank does not merge further')
+// --- dish: merging
+var s = D.slide(row([[2, B], [2, B], [4, B], null]), 'left')
+ok(s.cells[0].v === 4 && s.cells[1].v === 4 && !s.cells[2], 'A push merges each pair once')
+ok(D.slide(row([[2, B], [2, B], [2, B], [2, B]]), 'right').cells[3].v === 4, 'Slides towards the chosen wall')
+ok([2, 8, 16].every(function(v) { return !D.slide(row([[v, B], [v, P]]), 'left').changed }), 'Different colours do not merge while small')
+s = D.slide(row([[32, B], [32, P]]), 'left')
+ok(s.cells[0].v === 64 && s.cells[0].c === (B | P) && s.merges[0].hybrid, '32 + 32 of different colours make a hybrid')
+ok(!D.canMerge({ v: C.maxValue, c: B }, { v: C.maxValue, c: B }), 'Top rank does not merge further')
+ok(D.path(row([[2, B], null, null, null, null, [2, B]]), 3).length === 2 && D.path(row([[2, B], [4, B]]), 3) === null, 'The shortest way to a merge is found')
 
-// --- painting and planting
-var g = start(1)
-g.players[0].cells = row([[4, 0], [8, 0], [16, C.SHIELD]])
-store.dispatch('P_PAINT', { cell: 0, color: C.BRAWL })
-ok(g.players[0].cells[0].c === 0 && g.players[0].paint === C.startPaint, 'Young spores ignore pigment and nothing is spent')
-store.dispatch('P_PAINT', { cell: 1, color: C.BRAWL })
-ok(g.players[0].cells[1].c === C.BRAWL && g.players[0].paint === C.startPaint - 1, 'Painting an 8 costs one drop')
-store.dispatch('P_PLANT', { cell: 0, tile: R.neighbours(g, g.tiles[g.bases[0]])[0].id })
-ok(g.players[0].cells[0] !== null, 'Spores below 8 cannot be planted')
-var spot = R.neighbours(g, g.tiles[g.bases[0]])[0]
-store.dispatch('P_PLANT', { cell: 2, tile: spot.id })
-ok(spot.unit && spot.unit.mass === 16 && !g.players[0].cells[2] && spot.unit.acted, 'Planting moves the mushroom out of the dish')
+// --- roll
+var g = start(1), me = g.players[0]
+ok(!filled(me) && me.beads === C.startBeads, 'The dish starts empty, with beads for rolls')
+store.dispatch('P_ROLL'); store.dispatch('P_ROLL')
+store.dispatch('P_ROLL')
+ok(filled(me) === 9 && me.beads === C.startBeads - 3 && R.price(g, 0) === 2, 'Three rolls cost a bead each, the fourth costs two')
+var before = JSON.stringify(me)
+store.dispatch('P_SLIDE', { dir: 'left' })
+ok(me.beads === JSON.parse(before).beads && filled(me) <= 9, 'Pushing the dish is free and adds nothing')
+me.cells = row([2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128].map(function(v) { return [v, B] })); me.beads = 9; me.rolled = 0
+store.dispatch('P_ROLL')
+ok(filled(me) === 16 && me.beads === 8, 'A crowded dish makes room for a roll')
+ok(me.cells.filter(function(c) { return c.c === B && c.v === 2 }).length <= 2 && me.cells.some(function(c) { return c.v === 256 }), 'Only the smallest leave')
+store.dispatch('P_ROLL')
+ok(me.beads === 7 && me.cells.some(function(c) { return c.v === 256 }) && filled(me) === 16, 'A full dish can still roll')
+me.cells = row([]); me.beads = 0; store.dispatch('P_ROLL')
+ok(!filled(me), 'No beads, no roll')
 
-// --- field
-ok(R.duel(unit(0, 0, 16), unit(1, 0, 10)).left === 6, 'Bigger eats smaller and loses the same mass')
-ok(R.duel(unit(0, C.BRAWL, 16), unit(1, 0, 20)).win, 'Brawler beats a slightly bigger grey')
-ok(!R.duel(unit(0, 0, 20), unit(1, C.SHIELD, 16)).win, 'Shield holds against a slightly bigger grey')
-g = start(2); clear(g)
-var mid = g.tiles.find(function(t) { return !t.q && !t.r }), near = R.neighbours(g, mid)[0], far = g.tiles.find(function(t) { return R.distance(t, mid) === 2 })
-function clash(a, b, helpA) {
-    clear(g); mid.unit = unit(0, a[0], a[1]); near.unit = unit(b[2] || 1, b[0], b[1])
-    if (helpA) { var side = R.neighbours(g, near).find(function(t) { return t !== mid && !t.unit && R.distance(t, mid) === 1 }); side.unit = unit(0, helpA[0], helpA[1]) }
-    var list = petriBattle.muster(g, mid, near)
-    return petriBattle.fight(list, petriBattle.power(g, list))
-}
-ok(clash([0, 32], [0, 16]).winner === 0 && clash([0, 16], [0, 32]).winner === 1, 'A bigger squad wins')
-ok(clash([C.BRAWL, 16], [0, 16]).winner === 0, 'Brawlers beat equal greys')
-ok(clash([0, 16], [C.SHIELD, 16]).winner === 1, 'Shields hold against equal greys')
-ok(clash([0, 16], [0, 18, 2]).winner === 1 && clash([C.HEAL, 16], [0, 18, 2]).winner === 0, 'Healers are strong against mold')
-ok(clash([0, 16], [0, 20], [0, 32]).winner === 1 && clash([0, 16], [0, 20], [C.SPIT, 32]).winner === 0, 'Only a spitter helps its neighbours')
-ok(JSON.stringify(clash([C.SPIT, 64], [C.HEAL, 64]).left) === JSON.stringify(clash([C.SPIT, 64], [C.HEAL, 64]).left), 'Fights are deterministic')
-clear(g); mid.unit = unit(0, C.BRAWL, 64); near.unit = unit(1, 0, 16)
-store.dispatch('P_ACT', { from: mid.id, to: near.id })
-ok(near.unit && near.unit.owner === 0 && near.owner === 0 && !mid.unit, 'The winner marches into the hex')
-clear(g); mid.unit = unit(0, C.BRAWL, 16)
-store.dispatch('P_ACT', { from: mid.id, to: near.id })
-ok(near.unit && near.owner === 0 && near.tint === C.BRAWL, 'Walking captures soil in the colour of the mushroom')
-store.dispatch('P_ACT', { from: near.id, to: mid.id })
-ok(near.unit, 'One action per turn')
-// --- land and strength
-g.tiles.forEach(function(t) { if (t.kind !== 'base') t.owner = -1 })
-var gym = g.tiles.filter(function(t) { return t.kind === 'yeast' }), was0 = R.income(g, 0)
-ok(was0.sugar + was0.water + was0.yeast === 0, 'No land, no income')
-gym[0].owner = gym[1].owner = 0
-ok(R.land(g, 0) === 2 * C.yields.yeast && R.land(g, 1) === 0, 'Each dumbbell adds strength to its owner only')
-ok(clash([0, 16], [0, 18]).winner === 0, 'Land turns a losing fight into a win')
-gym[1].owner = 2; gym[0].owner = -1
-ok(R.land(g, 0) === 0 && clash([0, 16], [0, 18]).winner === 1, 'Moldy land gives nothing')
+// --- who throws out whom
+function beats(c, v, mask, mass) { return R.beats({ c: c, v: v }, { mask: mask, mass: mass }) }
+ok([[B, P], [P, S], [S, B]].every(function(x) { return beats(x[0], 16, x[1], 16) && !beats(x[0], 8, x[1], 16) && !beats(x[1], 16, x[0], 16) && beats(x[1], 32, x[0], 16) }), 'A trump beats an equal number, any other colour needs twice as much')
+ok(!beats(B, 16, B, 16) && beats(B | P, 16, S, 16), 'Equal colours do not beat each other, a hybrid uses both of its colours')
 var honest = 0, fights = 0
-;[0, 1, 2, 4, 8, 3].forEach(function(a) { [0, 1, 2, 4, 8].forEach(function(b) { [[16, 17], [64, 20], [8, 40], [33, 32], [10, 10]].forEach(function(m) {
-    var r = clash([a, m[0]], [b, m[1]]), p = petriBattle.power(g, petriBattle.muster(g, mid, near))
+;[S, B, P, S | B, B | P].forEach(function(a) { [S, B, P, S | P].forEach(function(b) { [2, 8, 16, 64, 256].forEach(function(m) { [1, 2, 4].forEach(function(k) {
+    var A = { id: -1, unit: unit(0, a, m * k) }, Z = { id: 2, unit: unit(1, b, m) }
+    if (!beats(a, m * k, b, m)) return
     fights++
-    if (r.winner === (p[0].total > p[1].total ? 0 : 1) && !r.draw) honest++
-}) }) })
-ok(honest === fights, 'The bigger number always wins (' + honest + '/' + fights + ')')
+    if (petriBattle.fight(petriBattle.muster(A, Z), petriBattle.power(A.unit, Z.unit)).winner === 0) honest++
+}) }) }) })
+ok(honest === fights, 'The shown fight always ends as the rules say (' + honest + '/' + fights + ')')
 
-// --- capture pays at once
-;['sugar', 'water'].forEach(function(kind) {
-    g = start(6); clear(g)
-    var at = g.tiles.find(function(t) { return t.owner < 0 && R.neighbours(g, t).some(function(n) { return n.owner < 0 && !n.unit }) }), by = R.neighbours(g, at).find(function(n) { return n.owner < 0 })
-    at.kind = kind; by.unit = unit(0, 0, 16)
-    var pl = g.players[0], was = [pl.moves, pl.paint, pl.cells.filter(Boolean).length]
-    store.dispatch('P_ACT', { from: by.id, to: at.id })
-    var got = { sugar: pl.moves - was[0], water: pl.paint - was[1] }
-    ok(got[kind] === C.yields[kind] && Object.keys(got).every(function(k) { return k === kind || !got[k] }), 'Capturing pays ' + kind + ' at once')
-    at.unit.acted = false; by.owner = 0; was = JSON.stringify([pl.moves, pl.paint, pl.cells])
-    store.dispatch('P_ACT', { from: at.id, to: by.id }); by.unit.acted = false
-    store.dispatch('P_ACT', { from: by.id, to: at.id })
-    ok(JSON.stringify([pl.moves, pl.paint, pl.cells]) === was, 'Walking over own soil pays nothing')
-})
-ok(R.gainText('sugar', 1) === '+1 сдвиг' && R.gainText('sugar', 3) === '+3 сдвига' && R.gainText('water', 5) === '+5 красок', 'Rewards are named correctly')
-
-// --- healer on the field
-g = start(7); clear(g)
-var doc = g.tiles.find(function(t) { return !t.q && !t.r }), sick = R.neighbours(g, doc)[0]
-doc.unit = unit(0, C.HEAL, 16); sick.unit = unit(0, 0, 32); sick.unit.mass = 10
-ok(R.heals(g, 0).length === 1 && R.heals(g, 0)[0].amount === 4, 'The healer promises four to a wounded neighbour')
-g.active = 1; store.dispatch('P_END')
-ok(sick.unit.mass === 14, 'And keeps the promise at the start of the turn')
-g = start(4)
-var island = g.tiles.find(function(t) { return R.distance(t, g.tiles[g.bases[0]]) === 3 })
-island.owner = 0
-var out = g.tiles.find(function(t) { return R.distance(t, g.tiles[g.bases[0]]) === 4 })
-ok(!R.reach(g, 0)[out.id] && R.drops(g, 0, { v: 4, c: 0 }).length === 0, 'Cut-off soil cannot be reached and young spores stay in the dish')
-// --- one gesture: a number from the dish dropped on the field
-var border = g.tiles.find(function(t) { return R.distance(t, g.tiles[g.bases[0]]) === 2 }), hero = g.players[0]
-border.kind = 'sugar'; hero.cells = row([[16, C.BRAWL], [8, C.BRAWL], [8, C.SPIT], [8, 0]]); hero.moves = 3
-store.dispatch('P_PLANT', { cell: 0, tile: border.id })
-ok(border.owner === 0 && border.unit.mass === 16 && hero.moves === 4, 'Dropped beside the colony it captures and gets the gift')
-store.dispatch('P_PLANT', { cell: 1, tile: border.id })
-ok(border.unit.mass === 24 && !hero.cells[1], 'Dropped on its own class it adds the numbers up')
-store.dispatch('P_PLANT', { cell: 2, tile: border.id })
-ok(border.unit.mass === 24 && hero.cells[2], 'Another class does not mix on the field')
-border.unit = unit(1, 0, 20); border.owner = 1
-var want = petriAdvice.need(g, 0, border)
-ok(want === 32 && petriAdvice.signs(g, 0)[0].text === 'нужен 32', 'The sign tells the number that eats the rival')
-hero.cells[5] = { id: 77, v: want, c: 0 }
-ok(petriAdvice.signs(g, 0)[0].good && petriAdvice.next(g, 0).kind === 'fight', 'And says when it is ready')
-store.dispatch('P_PLANT', { cell: 5, tile: border.id })
-ok(border.owner === 0 && border.unit && border.unit.owner === 0 && !hero.cells[5], 'Dropped on a weaker rival it fights and takes the hex')
-clear(g)
-var gate = R.neighbours(g, g.tiles[g.bases[1]])[0]
-gate.unit = unit(0, C.BRAWL, 128)
-store.dispatch('P_ACT', { from: gate.id, to: g.bases[1] })
-ok(g.phase === 'over' && g.winner === 0, 'Eating the rival mother wins')
-
-// --- mold
-g = start(3); clear(g); g.contamination = 99; g.active = 1
+// --- table
+g = start(2); me = g.players[0]
+ok(g.tiles.length === 5 && R.places(g).map(function(t) { return t.kind }).join() === 'beads,bite,gift', 'Three places and two mothers')
+me.cells = row([[16, B], [8, P], [4, S]])
+store.dispatch('P_PLANT', { cell: 0, tile: 1 }); store.dispatch('P_PLANT', { cell: 1, tile: 0 })
+ok(g.tiles[1].unit.mass === 16 && !g.tiles[0].unit && me.cells[1], 'One mushroom per turn')
+store.dispatch('P_PLANT', { cell: 1, tile: 3 }); store.dispatch('P_END')
+var foe = R.mother(g, 1)
+ok(foe.mass === C.hearts, 'Nothing is paid before the turn comes back')
 store.dispatch('P_END')
-ok(g.waves === 1 && g.tiles.some(function(t) { return !t.q && !t.r && t.owner === 2 }), 'Mold is born in the centre at 100% contamination')
+ok(foe.mass === C.hearts - 3 && g.active === 0 && g.round === 2, 'Holding the middle bites the rival mother')
+stand(g, 0, 0, B, 8); stand(g, 2, 0, B, 8); me.cells = row([]); var had = me.beads
+store.dispatch('P_END'); store.dispatch('P_END')
+ok(me.beads === had + C.income + 6 && filled(me) === 1 && me.cells.filter(Boolean)[0].v === 16, 'The other places pay beads and a mushroom')
 
-// --- symmetry of the generated field
-for (var seed = 1; seed <= 200; seed++) {
-    g = start(seed)
-    if (!g.tiles.every(function(t) { return g.tiles.find(function(n) { return n.q === -t.q && n.r === -t.r }).kind === t.kind })) { ok(false, 'Field is symmetric, seed ' + seed); break }
-}
+g = start(3); me = g.players[0]
+stand(g, 1, 1, B, 16); me.cells = row([[16, P], [16, S], [32, P], [8, S]])
+var v = petriAdvice.verdicts(g, 0, me.cells[0])[1]
+ok(!v.what && v.text === 'нужен 32' && petriAdvice.verdicts(g, 0, me.cells[1])[1].what === 'attack', 'The verdict tells what is missing')
+store.dispatch('P_PLANT', { cell: 0, tile: 1 })
+ok(g.tiles[1].owner === 1 && me.cells[0] && !me.sent, 'A hopeless attack is refused and costs nothing')
+store.dispatch('P_PLANT', { cell: 1, tile: 1 })
+ok(g.tiles[1].owner === 0 && g.tiles[1].unit.mass === 16 && me.kills === 1 && g.events.some(function(e) { return e.kind === 'battle' }), 'A trump throws the holder out and stays whole')
+me.sent = 0; me.cells = row([[16, S], [64, B]])
+store.dispatch('P_PLANT', { cell: 0, tile: 1 })
+ok(g.tiles[1].unit.mass === 32 && !me.cells[0], 'An equal mushroom fuses with the own one')
+me.sent = 0; store.dispatch('P_PLANT', { cell: 1, tile: 1 })
+ok(g.tiles[1].unit.mass === 64 && me.cells[1] && me.cells[1].v === 32, 'A bigger one changes places with it')
+R.mother(g, 1).mass = 3
+store.dispatch('P_END'); store.dispatch('P_END')
+ok(g.phase === 'over' && g.winner === 0 && g.cause === 'core', 'The last bite wins')
+g = start(4); g.round = C.maxRounds; g.active = 1; R.mother(g, 0).mass = 5
+store.dispatch('P_END')
+ok(g.phase === 'over' && g.winner === 1 && g.cause === 'time', 'After the last round the healthier mother wins')
 
-// --- full bot matches + exact replay
-var matches = Number(process.argv[2]) || 200, wins = [0, 0, 0], rounds = [], causes = {}, moldSeen = 0, hybrids = 0, first = [], planted = 0, stuck = 0
-for (seed = 1; seed <= matches; seed++) {
-    g = start(seed)
+// --- matches; `habit` breaks one habit of the second bot to see whether the decision matters
+function play(seed, side, habit) {
+    start(seed)
     var guard = 0
-    while (store.state.petri.phase === 'play' && guard++ < 6000) { var a = petriBot.choose(store.state.petri); store.dispatch(a.type, a) }
-    g = store.state.petri
+    while (store.state.petri.phase === 'play' && guard++ < 6000) { var st = store.state.petri, a = petriBot.choose(st, st.active === side ? habit : null); store.dispatch(a.type, a) }
+    return store.state.petri
+}
+var matches = Number(process.argv[2]) || 200, wins = [0, 0, 0], rounds = [], causes = {}, stuck = 0, hybrids = 0
+for (var seed = 1; seed <= matches; seed++) {
+    g = play(seed)
     if (g.phase !== 'over') { stuck++; continue }
     wins[g.winner < 0 ? 2 : g.winner]++
     rounds.push(g.round); causes[g.cause] = (causes[g.cause] || 0) + 1
-    if (g.waves) { moldSeen++ }
-    if (Math.max(g.players[0].best, g.players[1].best) >= 128) hybrids++
-    planted += g.players[0].planted + g.players[1].planted
+    if (Math.max(g.players[0].best, g.players[1].best) >= 64) hybrids++
     if (seed <= 20) {
         var end = JSON.stringify(g), history = JSON.parse(JSON.stringify(store.history))
         store.clearAll(); store.resetState(seed); petriSystem.init()
@@ -162,7 +110,12 @@ for (seed = 1; seed <= matches; seed++) {
 }
 ok(stuck === 0, 'Every match ends (' + stuck + ' stuck)')
 rounds.sort(function(a, b) { return a - b })
-console.log('matches', matches, 'wins first/second/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1],
-    'ends', JSON.stringify(causes), 'with mold', moldSeen, 'best>=128', hybrids, 'planted/side', (planted / matches / 2).toFixed(1))
+console.log('matches', matches, 'wins first/second/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes), 'with 64+', hybrids)
+;[['ignores trumps', { blind: 1 }, 0.55], ['never merges', { lazy: 1 }, 0.9], ['holds only the beads', { only: 0 }, 0.9], ['holds only the middle', { only: 1 }, 0.6], ['holds only the gifts', { only: 2 }, 0.9], ['picks places at random', { greedy: 1 }, 0.6], ['is the beginner rival', { blind: 1, greedy: 1 }, 0.6]].forEach(function(x) {
+    var won = 0, n = Math.min(60, matches)
+    for (var i = 1; i <= n; i++) if (play(i, i % 2, x[1]).winner === 1 - i % 2) won++
+    console.log('  a rival that ' + x[0] + ' loses ' + won + ' of ' + n)
+    ok(won > n * x[2], 'The decision matters: a rival that ' + x[0])
+})
 console.log(passed + ' passed, ' + failed + ' failed')
 process.exit(failed ? 1 : 0)

@@ -1,5 +1,5 @@
 // The 2048 half of the game. Pure functions: they never touch the store or the PRNG.
-// A cell is null or { id, v: number, c: class bits } (c = 0 means a dull grey mushroom).
+// A cell is null or { id, v: number, c: class bits } (one bit, or several for a hybrid).
 ;(function() {
     'use strict'
     var C = petriConfig, N = C.dishSize
@@ -8,10 +8,10 @@
         return C.classes.filter(function(b) { return mask & b })
     }
 
-    // Grey takes any colour. Different colours are locked until hybridAt.
+    // Same colour and number fuse. Different colours are locked until hybridAt.
     function canMerge(a, b) {
         if (!a || !b || a.v !== b.v || a.v >= C.maxValue) return false
-        return a.c === b.c || !a.c || !b.c || a.v >= C.hybridAt
+        return a.c === b.c || a.v >= C.hybridAt
     }
 
     // Cell indexes of every line, listed from the wall the mushrooms slide towards.
@@ -55,9 +55,27 @@
         return { cells: next, moves: moves, merges: merges, blocked: blocked, changed: changed }
     }
 
+    // The shortest series of pushes that ends with a merge, or null when nothing can be combined.
+    function path(cells, depth) {
+        var queue = [{ cells: cells, dirs: [] }], seen = {}
+        while (queue.length) {
+            var at = queue.shift(), best = null
+            ;['left', 'down', 'right', 'up'].forEach(function(dir) {
+                var s = slide(at.cells, dir)
+                if (!s.changed) return
+                var dirs = at.dirs.concat(dir), gain = s.merges.reduce(function(sum, m) { return sum + m.v }, 0)
+                if (gain && (!best || gain > best.gain)) best = { dirs: dirs, gain: gain }
+                var key = s.cells.map(function(c) { return c ? c.v + '.' + c.c : '' }).join()
+                if (!gain && dirs.length < depth && !seen[key]) { seen[key] = true; queue.push({ cells: s.cells, dirs: dirs }) }
+            })
+            if (best) return best.dirs
+        }
+        return null
+    }
+
     function name(mask) {
         return C.names[mask] || C.chimera
     }
 
-    window.petriDish = { slide: slide, canMerge: canMerge, bits: bits, name: name }
+    window.petriDish = { slide: slide, canMerge: canMerge, bits: bits, path: path, name: name }
 })()

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=22">
+<link rel="stylesheet" href="petri/style.css?v=24">
 </head>
 <body>
 <section id="setup">
@@ -43,27 +43,25 @@
     <canvas id="scene-labels" aria-hidden="true"></canvas>
   </section>
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
-  <p id="say" aria-live="polite"><span></span><small></small></p>
+  <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <button type="button" id="bin" hidden aria-label="Выбросить гриб, потратив ход"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
-  <button type="button" id="end" aria-label="Закончить ход"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+  <div id="rolls"><button type="button" id="roll">Ролл <b id="roll-price"></b></button><small id="left"></small></div>
+  <button type="button" id="end" ><span id="end-text"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
   <div class="sr">
     <p id="status" role="status"></p>
     <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
-    <span id="flasks"></span>
   </div>
 </main>
 
 <dialog id="rules" closedby="any" aria-labelledby="rules-title">
   <h2 id="rules-title">Как съесть соседа</h2>
   <ul>
-    <li><b>Цель:</b> дойти грибом по полю до чужой грибницы и съесть её.</li>
-    <li>Число на грибе это его сила. Сдвигай чашку: одинаковые срастаются, и число растёт.</li>
-    <li>От 8 тащи гриб из чашки на поле. На пустую клетку: захватит. На врага: бой. На своего такого же: числа сложатся.</li>
-    <li>В бою побеждает большее число. Над врагом написано, какой гриб его съест.</li>
-    <li>Захваченная клетка помогает сразу и каждый ход: бусина +1 сдвиг, колба +1 краска, гантель +2 силы всем твоим грибам.</li>
-    <li>Краска из колбы даёт грибу умение: Задира сильнее в атаке, Панцирь в защите, Плевун помогает друзьям издалека, Знахарь лечит раненых рядом.</li>
-    <li>Чёрная плесень ест всех. Чем дольше игра, тем её больше.</li>
+    <li><b>Цель:</b> съесть чужую грибницу. Кусает тот, кто держит среднее место.</li>
+    <li><b>Чашка:</b> ролл бросает три случайных гриба. Если тесно, самые мелкие уходят. Сдвигай бесплатно: одинаковые по цвету и числу срастаются, с 32 срастаются и разные цвета.</li>
+    <li><b>Стол:</b> три места, у каждого своя награда. За ход можно поставить один гриб на одно место. Остальные пропускаешь.</li>
+    <li><b>Награда</b> приходит в начале твоего хода, если гриб ещё стоит.</li>
+    <li><b>Драка:</b> чтобы выгнать чужого, нужен гриб вдвое больше. Козырному цвету хватит такого же числа.</li>
+    <li><b>Козыри:</b> Задира бьёт Плевуна, Плевун бьёт Панциря, Панцирь бьёт Задиру. Под каждым врагом нарисовано, кто его побьёт.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -81,30 +79,30 @@
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=22"></script>
-<script src="config/colony.js?v=22"></script>
-<script src="config/scene.js?v=22"></script>
-<script src="ui/lowPolyGL.js?v=22"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=22"></script>
-<script src="nursery/config.js?v=22"></script>
-<script src="nursery/icons.js?v=22"></script>
-<script src="nursery/music.js?v=22"></script>
-<script src="petri/config.js?v=22"></script>
-<script src="petri/dish.js?v=22"></script>
-<script src="petri/rules.js?v=22"></script>
-<script src="petri/battle.js?v=22"></script>
-<script src="petri/system.js?v=22"></script>
-<script src="petri/advice.js?v=22"></script>
-<script src="petri/bot.js?v=22"></script>
-<script src="petri/fluid.js?v=22"></script>
-<script src="petri/gl.js?v=22"></script>
-<script src="petri/models.js?v=22"></script>
-<script src="petri/sound.js?v=22"></script>
-<script src="petri/mascot.js?v=22"></script>
-<script src="petri/arena.js?v=22"></script>
-<script src="petri/view.js?v=22"></script>
-<script src="petri/room.js?v=22"></script>
-<script src="petri/ui.js?v=22"></script>
-<script src="petri/main.js?v=22"></script>
+<script src="store/store.js?v=24"></script>
+<script src="config/colony.js?v=24"></script>
+<script src="config/scene.js?v=24"></script>
+<script src="ui/lowPolyGL.js?v=24"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=24"></script>
+<script src="nursery/config.js?v=24"></script>
+<script src="nursery/icons.js?v=24"></script>
+<script src="nursery/music.js?v=24"></script>
+<script src="petri/config.js?v=24"></script>
+<script src="petri/dish.js?v=24"></script>
+<script src="petri/rules.js?v=24"></script>
+<script src="petri/battle.js?v=24"></script>
+<script src="petri/system.js?v=24"></script>
+<script src="petri/advice.js?v=24"></script>
+<script src="petri/bot.js?v=24"></script>
+<script src="petri/fluid.js?v=24"></script>
+<script src="petri/gl.js?v=24"></script>
+<script src="petri/models.js?v=24"></script>
+<script src="petri/sound.js?v=24"></script>
+<script src="petri/mascot.js?v=24"></script>
+<script src="petri/arena.js?v=24"></script>
+<script src="petri/view.js?v=24"></script>
+<script src="petri/room.js?v=24"></script>
+<script src="petri/ui.js?v=24"></script>
+<script src="petri/main.js?v=24"></script>
 </body>
 </html>
