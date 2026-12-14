@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=26">
+<link rel="stylesheet" href="petri/style.css?v=27">
 </head>
 <body>
 <section id="setup">
@@ -45,7 +45,7 @@
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
   <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <div id="climate" class="dial" role="group" aria-label="Градусник общей чашки"></div>
+  <button type="button" id="climate"><b id="degrees"></b><span id="strong"></span><em id="soon"></em></button>
   <div id="own-heat" class="dial" role="group" aria-label="Градусник твоей чашки"></div>
   <div class="sr">
     <p id="status" role="status"></p>
@@ -58,11 +58,11 @@
   <ul>
     <li><b>Цель:</b> занять 8 клеток общей чашки раньше соседа. После 12 раундов побеждает тот, у кого клеток больше.</li>
     <li><b>Ход.</b> Точки на ободе твоей чашки показывают, сколько ходов осталось. Сдвиг, посадка и поворот градусника стоят по одному.</li>
-    <li><b>Своя чашка.</b> Сдвигай её: одинаковые числа срастаются, и вырастает новый гриб. Каждое сращивание рассыпает споры: ещё два гриба. Градусник под чашкой красит сросшихся: 10° в синий, 25° в жёлтый, 40° в красный.</li>
-    <li><b>Общая чашка.</b> Собери до трёх грибов на число клетки и посади их рядом со своей землёй. Собрал ровно: ход бесплатный.</li>
-    <li><b>Чужую клетку</b> можно отнять, если собрать больше её числа. Твоя сумма останется её защитой.</li>
-    <li><b>Общий градусник</b> удваивает силу своего цвета у всех, и в нападении, и в защите. При 40° красная 8 считается за 16.</li>
-    <li><b>Плесень</b> после каждого хода занимает соседнюю клетку с самым маленьким числом, чужую или твою. Эта клетка мигает зелёным. При 40° плесень берёт две клетки, при 10° спит. Займёт восемь и победит обоих. Собери её число, чтобы растворить.</li>
+    <li><b>Своя чашка.</b> Сдвигай её: одинаковые числа срастаются. Чем больше сращиваний, тем больше новых грибов.</li>
+    <li><b>Твой градусник.</b> 10°: грибы растут редко, зато крупные. 25°: ровно. 40°: лезут толпой, но если к концу хода занято больше половины чашки, самые большие сгниют. Ещё он красит сросшихся: в синий, жёлтый или красный.</li>
+    <li><b>Общая чашка.</b> Собери до трёх грибов на число клетки и посади их рядом со своей землёй. Собрал ровно: ход бесплатный. Чужую клетку можно отнять, если собрать больше.</li>
+    <li><b>Общая температура</b> меняется сама: её греют и студят обе ваши чашки. Грибы её цвета вдвое сильнее, и в нападении, и в защите.</li>
+    <li><b>Плесень</b> просыпается в третьем раунде и после каждого хода занимает соседнюю клетку с самым маленьким числом, она мигает зелёным. В жару плесень берёт две клетки, в холод спит. Займёт восемь и победит обоих. Собери её число, чтобы растворить.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -80,32 +80,32 @@
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=26"></script>
-<script src="config/colony.js?v=26"></script>
-<script src="config/scene.js?v=26"></script>
-<script src="ui/lowPolyGL.js?v=26"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=26"></script>
-<script src="nursery/config.js?v=26"></script>
-<script src="nursery/icons.js?v=26"></script>
-<script src="nursery/music.js?v=26"></script>
-<script src="petri/config.js?v=26"></script>
-<script src="petri/dish.js?v=26"></script>
-<script src="petri/rules.js?v=26"></script>
-<script src="petri/battle.js?v=26"></script>
-<script src="petri/system.js?v=26"></script>
-<script src="petri/advice.js?v=26"></script>
-<script src="petri/bot.js?v=26"></script>
-<script src="petri/fluid.js?v=26"></script>
-<script src="petri/gl.js?v=26"></script>
-<script src="petri/models.js?v=26"></script>
-<script src="petri/sound.js?v=26"></script>
-<script src="petri/mascot.js?v=26"></script>
-<script src="petri/arena.js?v=26"></script>
-<script src="petri/table.js?v=26"></script>
-<script src="petri/view.js?v=26"></script>
-<script src="petri/room.js?v=26"></script>
-<script src="petri/journal.js?v=26"></script>
-<script src="petri/ui.js?v=26"></script>
-<script src="petri/main.js?v=26"></script>
+<script src="store/store.js?v=27"></script>
+<script src="config/colony.js?v=27"></script>
+<script src="config/scene.js?v=27"></script>
+<script src="ui/lowPolyGL.js?v=27"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=27"></script>
+<script src="nursery/config.js?v=27"></script>
+<script src="nursery/icons.js?v=27"></script>
+<script src="nursery/music.js?v=27"></script>
+<script src="petri/config.js?v=27"></script>
+<script src="petri/dish.js?v=27"></script>
+<script src="petri/rules.js?v=27"></script>
+<script src="petri/battle.js?v=27"></script>
+<script src="petri/system.js?v=27"></script>
+<script src="petri/advice.js?v=27"></script>
+<script src="petri/bot.js?v=27"></script>
+<script src="petri/fluid.js?v=27"></script>
+<script src="petri/gl.js?v=27"></script>
+<script src="petri/models.js?v=27"></script>
+<script src="petri/sound.js?v=27"></script>
+<script src="petri/mascot.js?v=27"></script>
+<script src="petri/arena.js?v=27"></script>
+<script src="petri/table.js?v=27"></script>
+<script src="petri/view.js?v=27"></script>
+<script src="petri/room.js?v=27"></script>
+<script src="petri/journal.js?v=27"></script>
+<script src="petri/ui.js?v=27"></script>
+<script src="petri/main.js?v=27"></script>
 </body>
 </html>

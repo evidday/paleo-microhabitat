@@ -4,7 +4,7 @@
     var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH_R = 4.35, FIELD_R = 7.35, LEAN = 0.5
     var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['синие', 'жёлтые', 'красные']
     var gl = null, canvas, labels, ctx, game = null, viewer = 0, cache = {}, kit = {}, now = 0, before = 0
-    var dishes = [{}, {}], hatch = [{}, {}], ghosts = [], fx = [], seen = 0, seenStart = null
+    var dishes = [{}, {}], hatch = [{}, {}], sick = [[], []], ghosts = [], fx = [], seen = 0, seenStart = null
     var layout = null, chosen = [], targets = [], shake = -9999, cue = null, carry = null, ready = [], pools = {}, tick = 0, waiting = null
     var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     var SIZE = { 2: 0.78, 4: 0.88, 8: 0.98, 16: 1.04, 32: 1.1, 64: 1.16, 128: 1.22, 256: 1.28 }
@@ -110,6 +110,7 @@
         hurt: ['Эй! Моё!', 'Верни клетку!', 'Ах так?!'],
         hot: ['Уф, жарища!', 'Кто включил печку?'],
         cold: ['Бр-р-р!', 'Закройте холодильник!'],
+        rotten: ['Мои большие!', 'Душно им, видите ли', 'Надо было сажать!'],
         mold: ['Фу, протухло!', 'Чем воняет?', 'Ой, плесень!'],
         clean: ['Кисленько!', 'Бывшая плесень', 'Чистая чашка!']
     }
@@ -147,7 +148,7 @@
                 spill('dish' + e.owner, at, colour, 0.9, 0.08, 1)
             })
             // Spores: newborns fly out of the mushroom that has just fused; the first one grows by itself.
-            e.born.slice(C.sprouts).forEach(function(cell, i) { var m = e.merges[Math.floor(i / C.spores)]; if (m) hatch[e.owner][cell] = { col: m.cell % N, row: Math.floor(m.cell / N) } })
+            e.born.slice(C.grow[e.mark][0]).forEach(function(cell, i) { var m = e.merges[Math.floor(i / C.grow[e.mark][1])]; if (m) hatch[e.owner][cell] = { col: m.cell % N, row: Math.floor(m.cell / N) } })
             if (e.owner === viewer) petriSound.play(e.merges.length ? 'plop' : 'flail', e.id)
         }
         if (e.kind === 'turn') {
@@ -169,6 +170,17 @@
             fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1900, text: C.degrees[e.mark] + '°: ' + HUES[e.mark] + ' ×' + C.double, colour: HEAT_INK[e.mark], big: true })
             petriSound.play('belly', e.id)
             talk(1 - e.owner, e.mark > e.was ? 'hot' : 'cold', 300, true)
+        }
+        // The biggest mushrooms of a hot crowd go off with a green puff.
+        if (e.kind === 'spoil') {
+            e.list.forEach(function(m, i) {
+                var at = [m.cell % N, Math.floor(m.cell / N)]
+                burst('dish' + e.owner, at, MOLD, 18, 2.2)
+                spill('dish' + e.owner, at, MOLD, 1, 0.1, 1)
+                if (!i) fx.push({ kind: 'text', zone: 'dish' + e.owner, at: at, t: now, life: 1700, text: ['ФУУУ!', 'ПШШШ…', 'ПРОТУХЛИ!'][said % 3], colour: '#3d6114', big: true })
+            })
+            petriSound.play('belly', e.id)
+            talk(e.owner, 'rotten', 400, true)
         }
         if (e.kind === 'mold') {
             e.list.forEach(function(id) { var m = game.tiles[id]; burst('hex', [m.x, m.z], MOLD, 16, 1.8) })
@@ -224,6 +236,7 @@
             Object.keys(dishes[i]).forEach(function(id) { if (!alive[id]) delete dishes[i][id] })
         })
         hatch = [{}, {}]
+        sick = g.players.map(function(p, i) { return i === g.active && g.phase === 'play' ? petriRules.spoiling(p) : [] })
         feedField()
         feedDish(0)
         feedDish(1)
@@ -290,9 +303,11 @@
         if (scale <= 0.01) return
         var pop = s.pop && now > s.pop ? Math.max(0, 1 - (now - s.pop) / 260) : 0, flash = s.flash && now > s.flash ? Math.max(0, 1 - (now - s.flash) / 200) * 0.55 : 0
         var picked = p === viewer && chosen.indexOf(s.cell) >= 0
-        var hop = picked && !reduced ? Math.abs(Math.sin(now / 210)) * 0.16 : 0
+        // Heat is a dance floor. Whoever is about to go bad turns green and shakes.
+        var hot = game.players[p].heat > 1, ill = hot && sick[p].indexOf(s.cell) >= 0, hop = reduced ? 0 : picked ? Math.abs(Math.sin(now / 210)) * 0.16 : hot ? Math.abs(Math.sin(now / 170 + (s.col + s.row) * 1.6)) * 0.13 * g.k : 0
         gl.draw(kit.disc, { pos: [at.x + 0.06, -0.21 * g.k, at.z + 0.08], scale: scale * 0.78, mode: 2, mul: [0.1, 0.12, 0.14], alpha: 0.5 })
-        var cold = game.players[p].heat || reduced ? 0 : Math.sin(now / 21 + (s.col * 3 + s.row) * 2) * 0.02
+        if (ill) gl.draw(kit.disc, { pos: [at.x, -0.2 * g.k, at.z], scale: g.k * (0.72 + (reduced ? 0 : Math.sin(now / 160) * 0.1)), mode: 2, mul: [0.3, 0.62, 0.04], alpha: 0.95 })
+        var cold = reduced || game.players[p].heat && !ill ? 0 : Math.sin(now / 21 + (s.col * 3 + s.row) * 2) * 0.02
         var o = { pos: [at.x + cold * g.k, -0.2 * g.k + hop, at.z], scale: scale * (1 + pop * 0.22), lean: LEAN, flash: flash, stretch: [1 + pop * 0.1, 0.84 - pop * 0.1, 1 + pop * 0.1] }
         gl.draw(figure(p, s.c, s.v), o)
     }
@@ -313,6 +328,14 @@
             gl.draw(kit.ball, { pos: [at.x + Math.cos(an) * r, 0.05 + q * 1.1 * k, at.z + Math.sin(an) * r], scale: 0.15 * k * Math.sin(q * Math.PI), mode: 4, mul: [1, 1, 1], alpha: 0.75 })
         }
     }
+    // Cold dishes get a little snow.
+    function snow(at, radius, k, seed) {
+        if (reduced) return
+        for (var i = 0; i < 14; i++) {
+            var t = now / 3200 + i / 14 + noise(i + seed), q = t % 1, n = Math.floor(t) * 14 + i + seed, an = noise(n) * 6.28, r = Math.sqrt(noise(n * 1.7)) * radius * 0.9
+            gl.draw(kit.ball, { pos: [at.x + Math.cos(an) * r + Math.sin(now / 500 + i) * 0.15 * k, (1 - q) * 2.6 * k, at.z + Math.sin(an) * r], scale: 0.16 * k * Math.min(1, (1 - q) * 6), mul: [0.72, 0.86, 1] })
+        }
+    }
     function scene() { return { game: game, viewer: viewer, now: now, hexAt: hexAt, targets: targets, ready: ready, act: canAct(), field: layout.field, radius: FIELD_R, open: function(t) { return petriRules.open(game, viewer, t) } } }
     function drawField() {
         var at = layout.field
@@ -321,6 +344,7 @@
         gl.draw(kit.disc, { pos: [at.x, -0.03, at.z], stretch: [FIELD_R, 1, FIELD_R], yaw: viewer ? Math.PI : 0, mode: 5, tex: pools.field.tex, radius: 1 })
         T.draw(scene())
         if (game.heat > 1) simmer(at, FIELD_R, 1, 3)
+        if (!game.heat) snow(at, FIELD_R, 1, 7)
     }
 
     function drawFx() {
@@ -390,7 +414,7 @@
                 if (carry && p === viewer && carry.cells.indexOf(s.cell) >= 0) return
                 if (s.born && now < s.born + 90) return
                 var q = gl.project([at.x, 0, at.z + 0.5 * k])
-                pill(String(s.v), q.x, q.y, px * (s.v >= 100 ? 0.95 : 1), INK, '#fff')
+                pill(String(s.v), q.x, q.y, px * (s.v >= 100 ? 0.95 : 1), sick[p].indexOf(s.cell) >= 0 ? '#4d7a1c' : INK, '#fff')
             })
         })
         T.labels(ctx, scene(), pill)
@@ -482,7 +506,7 @@
         })
         drawFx()
         drawCarry()
-        ;[0, 1].forEach(function(p) { var g = group(p); if (game.players[p].heat > 1) simmer(g, DISH_R * g.k, g.k, 40 + p); gl.draw(kit.dishGlass, { pos: [g.x, 0, g.z], scale: g.k, mode: 3, mul: glass(p, game.players[p].heat), alpha: 0.9 }) })
+        ;[0, 1].forEach(function(p) { var g = group(p); if (game.players[p].heat > 1) simmer(g, DISH_R * g.k, g.k, 40 + p); if (!game.players[p].heat) snow(g, DISH_R * g.k, g.k, 60 + p); gl.draw(kit.dishGlass, { pos: [g.x, 0, g.z], scale: g.k, mode: 3, mul: glass(p, game.players[p].heat), alpha: 0.9 }) })
         gl.draw(kit.fieldGlass, { pos: [layout.field.x, 0, layout.field.z], mode: 3, mul: glass('field', game.heat), alpha: 0.9 })
         drawLabels()
         drawCue()

@@ -41,7 +41,7 @@
     // Cells that mold takes at the end of this turn: always the neighbour with the smallest number. When there is no mold, the biggest puddle goes bad.
     function creep(g, heat) {
         var mark = heat === undefined ? g.heat : heat, ill = g.tiles.map(function(t) { return !!t.mold }), out = []
-        for (var i = 0; i < C.pace[mark]; i++) {
+        for (var i = 0; i < (g.round < C.moldFrom ? 0 : C.pace[mark]); i++) {
             var best = null
             if (ill.some(Boolean)) soil(g).forEach(function(t) {
                 if (ill[t.id]) return
@@ -56,10 +56,23 @@
         return out
     }
 
+    // Mushrooms that will go bad if the turn ends now: the biggest ones of a crowded hot dish.
+    function spoiling(pl) {
+        var at = []
+        pl.cells.forEach(function(c, i) { if (c) at.push(i) })
+        if (pl.heat < 2 || at.length <= C.crowd) return []
+        return at.sort(function(a, b) { return pl.cells[b].v - pl.cells[a].v || a - b }).slice(0, C.spoil)
+    }
+    // Where the shared temperature goes: -1, 0 or 1. Two dishes of the same kind win, otherwise it returns to the middle.
+    function pull(g, p, mark) {
+        var sum = g.players.reduce(function(n, pl, i) { return n + (i === p ? mark : pl.heat) }, 0), aim = sum < 2 ? 0 : sum > 2 ? 2 : 1
+        return Math.sign(aim - g.heat)
+    }
+
     function plural(n, one, few, many) { var a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many }
 
     window.petriRules = {
         CELLS: CELLS, near: near, mirror: mirror, soil: soil, land: land, moldy: moldy, worth: worth, total: total, number: number,
-        open: open, deed: deed, exact: exact, creep: creep, plural: plural
+        open: open, deed: deed, exact: exact, creep: creep, spoiling: spoiling, pull: pull, plural: plural
     }
 })()

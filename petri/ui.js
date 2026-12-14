@@ -3,7 +3,7 @@
     'use strict'
     var C = petriConfig, R = petriRules, A = petriAdvice
     var chosen = [], toastTimer = null, opened = false, touch = null, idle = false, idleTimer = null, goalShown = 0, learned = {}
-    try { learned = JSON.parse(localStorage.getItem('petri-lessons-6') || '{}') } catch (e) {}
+    try { learned = JSON.parse(localStorage.getItem('petri-lessons-7') || '{}') } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
     function game() { return store.state.petri }
@@ -15,7 +15,7 @@
         learned[key] = true
         keep()
     }
-    function keep() { try { localStorage.setItem('petri-lessons-6', JSON.stringify(learned)) } catch (e) {} }
+    function keep() { try { localStorage.setItem('petri-lessons-7', JSON.stringify(learned)) } catch (e) {} }
     // The only words on the table: they appear when the player asks about something, then leave.
     function note(text) {
         $('toast').textContent = text
@@ -41,7 +41,7 @@
         var s = { left: [7, 4], right: [4, 7], up: [13, 1], down: [1, 13] }[dir]
         return { drag: true, path: [{ zone: 'dish', id: s[0] }, { zone: 'dish', id: s[1] }] }
     }
-    var LESSONS = { slide: 3, plant: 3, warm: 2, heat: 2 }
+    var LESSONS = { slide: 3, plant: 3, warm: 2 }
     var BUSY = ['что-то сеет', 'протирает очки', 'хихикает над чашкой', 'пишет в журнал', 'подозрительно молчит', 'считает в уме']
     function lesson() {
         var g = game(), who = me()
@@ -68,7 +68,8 @@
             function once(key, times, words) { if ((learned[key] || 0) < times) { learned[key] = (learned[key] || 0) + 1; keep(); text = words } }
             if (e.kind === 'plant' && e.owner === who && e.exact) once('exact', 2, 'Ровно! Этот ход бесплатный')
             if (e.kind === 'slide' && e.owner === who && e.gone.length) once('full', 2, 'Чашка забита: два самых мелких улетели')
-            if (e.kind === 'heat' && e.owner !== who) once('foe-heat', 2, 'Сосед повернул градусник: ' + A.HUE[e.mark] + ' стали вдвое сильнее')
+            if (e.kind === 'heat') once('climate', 3, 'Обе чашки ' + (e.mark > e.was ? 'греют' : 'студят') + ' общую: теперь ' + A.HUE[e.mark] + ' вдвое сильнее')
+            if (e.kind === 'spoil' && e.owner === who) once('spoil', 2, 'В жаркой тесной чашке сгнили самые большие грибы')
             if (e.kind === 'death' && e.owner === who && after && after.kind === 'plant') once('lost', 2, 'Клетку отняли: чужая сумма больше')
             if (e.kind === 'mold') once('rot', 2, 'Плесень берёт клетку с самым маленьким числом. Следующая мигает зелёным')
             if (!text) return
@@ -76,6 +77,8 @@
             news.until = performance.now() + 3800
             setTimeout(render, 3900)
         })
+        // A warning that can still be acted on goes before any news.
+        if (mine() && R.spoiling(g.players[who]).length) return 'Жарко и тесно! Зелёные сгниют после хода: сажай их или остуди чашку'
         if (performance.now() < news.until) return news.text
         var m = R.moldy(g)
         return mine() && m >= C.moldLimit - 2 ? 'У плесени ' + m + ' ' + R.plural(m, 'клетка', 'клетки', 'клеток') + ' из ' + C.moldLimit + '! Ещё чуть-чуть, и она победит' : ''
@@ -91,13 +94,24 @@
         var p = g.players[who], my = g.active === who
         return 'Раунд ' + g.round + ' из ' + C.maxRounds + '. ' + (my ? 'Твой ход, осталось ' + p.moves : 'Ход соперника') + '. Общая чашка ' + C.degrees[g.heat] + '°, твоя ' + C.degrees[p.heat] + '°. Клеток: у тебя ' + R.land(g, who) + ', у соперника ' + R.land(g, 1 - who) + ', у плесени ' + R.moldy(g) + '.'
     }
-    // Both thermostats look and work the same: three marks, the active one is filled with its colour.
+    // Three marks, the active one is filled with its colour.
     function dial(id, mark, can, ready) {
         Array.from($(id).children).forEach(function(b, i) {
             b.disabled = !can
             b.setAttribute('aria-pressed', mark === i)
             b.classList.toggle('ready', ready === i)
         })
+    }
+
+    // Nobody turns the shared thermostat, so it is a sign, not a button: what is strong now and where it goes.
+    function climate(g) {
+        var go = R.pull(g), box = $('climate')
+        box.style.setProperty('--dye', C.palette[C.strains[g.heat]])
+        box.dataset.mark = g.heat
+        $('degrees').textContent = C.degrees[g.heat] + '°'
+        $('strong').textContent = A.HUE[g.heat] + ' ×' + C.double
+        $('soon').textContent = go ? (go > 0 ? '↑ ' : '↓ ') + C.degrees[g.heat + go] + '°' : ''
+        box.setAttribute('aria-label', 'Общая чашка ' + C.degrees[g.heat] + '°: ' + A.HUE[g.heat] + ' вдвое сильнее, ' + MOLD[g.heat] + (go ? '. После хода будет ' + C.degrees[g.heat + go] + '°' : ''))
     }
 
     function carrying() { return !!(touch && touch.carry) }
@@ -117,7 +131,7 @@
         $('game').classList.toggle('fight', fight)
         // Buttons lie over the scene, so they pulse themselves instead of the drawn hand.
         dial('own-heat', p.heat, can, can && step.kind === 'warm' && !step.calm ? step.mark : -1)
-        dial('climate', g.heat, can, can && step.kind === 'heat' && !step.calm ? step.mark : -1)
+        climate(g)
         if (!learned.goal && can && !goalShown) goalShown = setTimeout(function() { learn('goal'); render() }, 3600)
         $('status').textContent = spoken(g, who)
         if (g.mode === 'room' && !petriRoom.connected()) note('Связь с другом прервалась, ход подождёт')
@@ -162,16 +176,9 @@
         var g = game()
         if (!g.players || !mine()) return
         if (g.players[g.active].heat !== mark) { chosen = []; practise('warm'); send('P_WARM', { mark: mark }) }
-        note('Сросшиеся станут ' + A.DYE[mark])
+        note(GROW[mark])
     }
-    var MOLD = ['плесень спит', 'плесень ползёт', 'плесень бежит']
-    function heat(mark) {
-        var g = game()
-        if (!g.players || !mine()) return
-        if (g.heat !== mark) { chosen = []; practise('heat'); send('P_HEAT', { mark: mark }) }
-        note(A.HUE[mark][0].toUpperCase() + A.HUE[mark].slice(1) + ' ×' + C.double + ', ' + MOLD[mark])
-    }
-
+    var MOLD = ['плесень спит', 'плесень ползёт', 'плесень бежит'], GROW = ['Растут редко, зато крупные', 'Растут ровно', 'Лезут толпой, в тесноте гниют'], SHORT = ['редко', 'ровно', 'толпой']
     function tapDish(cell) {
         var g = game(), t = cell >= 0 && g.players[g.active].cells[cell], at = chosen.indexOf(cell)
         if (!t) chosen = []
@@ -313,17 +320,17 @@
         $('play').addEventListener('click', function() { start('solo') })
         $('music-toggle').addEventListener('click', nurseryMusic.toggle)
         nurseryMusic.notify()
-        ;[['own-heat', warm], ['climate', heat]].forEach(function(x) {
-            C.degrees.forEach(function(degree, i) {
-                var b = document.createElement('button')
-                b.type = 'button'
-                b.textContent = degree + '°'
-                b.style.setProperty('--dye', C.palette[C.strains[i]])
-                b.setAttribute('aria-label', degree + '°: ' + (x[1] === warm ? 'сросшиеся станут ' + A.DYE[i] : A.HUE[i] + ' вдвое сильнее, ' + MOLD[i]))
-                b.addEventListener('click', function() { x[1](i) })
-                $(x[0]).append(b)
-            })
+        C.degrees.forEach(function(degree, i) {
+            var b = document.createElement('button'), word = document.createElement('small')
+            b.type = 'button'
+            word.textContent = SHORT[i]
+            b.append(degree + '°', word)
+            b.style.setProperty('--dye', C.palette[C.strains[i]])
+            b.setAttribute('aria-label', degree + '°: ' + GROW[i] + ', сросшиеся станут ' + A.DYE[i])
+            b.addEventListener('click', function() { warm(i) })
+            $('own-heat').append(b)
         })
+        $('climate').addEventListener('click', function() { if (game().players) note('Общую чашку греют обе ваши: ' + A.HUE[game().heat] + ' ×' + C.double + ', ' + MOLD[game().heat]) })
         ;['left', 'up', 'down', 'right'].forEach(function(dir) { $('go-' + dir).addEventListener('click', function() { slide(dir) }) })
         bindScene()
         petriView.setCanAct(mine)

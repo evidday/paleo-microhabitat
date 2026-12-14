@@ -16,7 +16,7 @@
         cells.forEach(function(c, i) { if (!c) free.push(i) })
         if (!free.length) return -1
         var cell = pick(free), luck = store.prng.next(1, 100)
-        cells[cell] = { id: ++g.nextId, v: C.odds.find(function(o) { return luck <= o[0] })[1], c: 0 }
+        cells[cell] = { id: ++g.nextId, v: C.odds[g.players[p].heat].find(function(o) { return luck <= o[0] })[1], c: 0 }
         return cell
     }
 
@@ -30,7 +30,7 @@
             g.tiles[id].kind = 'mother'
             g.tiles[id].owner = p
             g.tiles[id].unit = { id: ++g.nextId, owner: p, items: [], core: true }
-            g.players.push({ cells: [], heat: 1, moves: 0, best: 0, taken: 0, exact: 0, kills: 0, cleaned: 0 })
+            g.players.push({ cells: [], heat: 1, moves: 0, best: 0, taken: 0, exact: 0, kills: 0, cleaned: 0, rotten: 0 })
             for (var i = 0; i < C.dishSize * C.dishSize; i++) g.players[p].cells.push(null)
             sprout(g, p)
             sprout(g, p)
@@ -72,6 +72,22 @@
         if (R.moldy(g) >= C.moldLimit) finish(g, 2, 'mold')
     }
 
+    // A hot dish that is too full at the end of the turn loses its biggest mushrooms.
+    function spoil(g) {
+        var pl = g.players[g.active], list = R.spoiling(pl)
+        if (!list.length) return
+        var lost = list.map(function(i) { return { cell: i, id: pl.cells[i].id, v: pl.cells[i].v, c: pl.cells[i].c } })
+        list.forEach(function(i) { pl.cells[i] = null })
+        pl.rotten += list.length
+        emit(g, 'spoil', { owner: g.active, list: lost })
+    }
+    // Nobody turns the shared thermostat: both dishes warm it, one mark per turn.
+    function drift(g) {
+        var was = g.heat
+        g.heat += R.pull(g)
+        if (g.heat !== was) emit(g, 'heat', { owner: g.active, mark: g.heat, was: was })
+    }
+
     function startTurn(g) {
         g.players[g.active].moves = g.round === 1 ? C.opening[g.active] : C.moves
         emit(g, 'turn', { owner: g.active, round: g.round })
@@ -97,7 +113,7 @@
             if (a && a.game) state.petri = JSON.parse(JSON.stringify(a.game))
         }, 'petri')
 
-        // A push moves everything, fuses equal numbers and lets a grey mushroom sprout; every fusion throws spores, and more of them sprout. A push that moves nothing costs nothing.
+        // A push moves everything, fuses equal numbers and lets grey mushrooms sprout: how many depends on the own thermostat and on the number of fusions. A push that moves nothing costs nothing.
         on('P_SLIDE', function(g, a) {
             var pl = g.players[g.active], gone = [], born = []
             if (D.DIRS.indexOf(a.dir) < 0 || pl.moves < 1) return
@@ -109,12 +125,13 @@
             if (!result.changed && !gone.length && pl.cells.some(Boolean)) return
             pl.moves--
             pl.cells = result.cells
-            for (var i = 0; i < C.sprouts + C.spores * result.merges.length; i++) { var cell = sprout(g, g.active); if (cell >= 0) born.push(cell) }
+            var grow = C.grow[pl.heat]
+            for (var i = 0; i < grow[0] + grow[1] * result.merges.length; i++) { var cell = sprout(g, g.active); if (cell >= 0) born.push(cell) }
             result.merges.forEach(function(m) { pl.best = Math.max(pl.best, m.v) })
-            emit(g, 'slide', { owner: g.active, moves: result.moves, merges: result.merges, gone: gone, born: born })
+            emit(g, 'slide', { owner: g.active, mark: pl.heat, moves: result.moves, merges: result.merges, gone: gone, born: born })
         })
 
-        // The own thermostat paints whatever fuses from now on.
+        // The own thermostat sets the growth, paints whatever fuses from now on and pulls the shared temperature.
         on('P_WARM', function(g, a) {
             var pl = g.players[g.active]
             if (!Number.isInteger(a.mark) || !(a.mark in C.degrees) || pl.heat === a.mark || pl.moves < 1) return
@@ -122,16 +139,6 @@
             pl.moves--
             emit(g, 'warm', { owner: g.active, mark: a.mark })
         })
-        // The shared one decides whose colour counts twice, and how fast mold runs.
-        on('P_HEAT', function(g, a) {
-            var pl = g.players[g.active]
-            if (!Number.isInteger(a.mark) || !(a.mark in C.degrees) || g.heat === a.mark || pl.moves < 1) return
-            var was = g.heat
-            g.heat = a.mark
-            pl.moves--
-            emit(g, 'heat', { owner: g.active, mark: a.mark, was: was })
-        })
-
         // Up to three dish mushrooms go to one cell together. A hopeless attempt is simply not allowed.
         on('P_PLANT', function(g, a) {
             var p = g.active, pl = g.players[p], t = g.tiles[a.tile], from = Array.isArray(a.cells) ? a.cells : []
@@ -160,6 +167,7 @@
 
         // Sent by main.js when the moves are over, a moment later, so everybody sees the last one.
         on('P_END', function(g) {
+            spoil(g)
             nature(g)
             if (g.phase !== 'play') return
             if (g.active === 1) {
@@ -171,6 +179,7 @@
                 note(g)
                 g.round++
             }
+            drift(g)
             g.players[g.active].moves = 0
             g.active = 1 - g.active
             startTurn(g)
