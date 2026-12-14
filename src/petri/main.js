@@ -3,7 +3,7 @@
     'use strict'
     var raw = new URLSearchParams(location.search).get('seed'), seed = raw === null ? Date.now() >>> 0 : Number(raw)
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) seed = 42
-    var timer = null, stopped = false, pace = { P_SLIDE: 420, P_PLANT: 1050, P_WARM: 700 }, REST = 1100
+    var timer = null, stopped = false, pace = { P_SLIDE: 420, P_PLANT: 1050, P_WARM: 260 }, REST = 1100
 
     store.resetState(seed)
     petriSystem.init()

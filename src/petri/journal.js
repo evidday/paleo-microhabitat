@@ -10,7 +10,7 @@
         function x(i) { return L + (W - L - R) * (last ? i / last : 0) }
         function y(v) { return T + (H - T - B) * (1 - v / top) }
         var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Клетки по раундам. В конце: ' + all.map(function(n, i) { return n + ' ' + log[last][i] }).join(', ') + '">'
-        for (var v = 0; v <= top; v += 2) out += '<path d="M' + L + ' ' + y(v) + 'H' + (W - R) + '" stroke="' + (v === C.goal ? '#20262a" stroke-dasharray="4 5' : '#cfd6d6') + '"/><text x="' + (L - 8) + '" y="' + (y(v) + 5) + '" text-anchor="end">' + v + '</text>'
+        for (var v = 0; v <= top; v += 3) out += '<path d="M' + L + ' ' + y(v) + 'H' + (W - R) + '" stroke="' + (v === C.goal ? '#20262a" stroke-dasharray="4 5' : '#cfd6d6') + '"/><text x="' + (L - 8) + '" y="' + (y(v) + 5) + '" text-anchor="end">' + v + '</text>'
         for (var i = 0; i <= last; i += Math.max(1, Math.ceil(last / 8))) out += '<text x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + i + '</text>'
         // Names stand at the ends of the lines and never sit on each other.
         var order = [0, 1, 2].sort(function(a, b) { return log[last][b] - log[last][a] || a - b }), ends = [], at = -99

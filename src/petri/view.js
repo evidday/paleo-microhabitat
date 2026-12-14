@@ -2,7 +2,7 @@
 ;(function() {
     'use strict'
     var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH = [3.15, 3.85], FIELD = [4.6, 6.85], LEAN = 0.5
-    var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['синие', 'жёлтые', 'красные']
+    var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['плесень спит', 'плесень ползёт', 'плесень бежит']
     var gl = null, canvas, labels, ctx, game = null, viewer = 0, cache = {}, kit = {}, now = 0, before = 0
     var dishes = [{}, {}], sick = [[], []], ghosts = [], fx = [], seen = 0, seenStart = null
     var layout = null, chosen = [], targets = [], shake = -9999, cue = null, carry = null, ready = [], pools = {}, tick = 0, waiting = null
@@ -82,7 +82,7 @@
         ;[['field', 112], ['dish0', 64], ['dish1', 64]].forEach(function(x) { pools[x[0]] = { sim: petriFluid.create(x[1]), tex: gl.texture() } })
         kit = {
             well: gl.mesh(M.well(0)), frame: gl.mesh(M.well(0.93)), hex: gl.mesh(M.hex(1)), hexRim: gl.mesh(M.ring(0.95, 1, 6)), hexBold: gl.mesh(M.ring(0.88, 1, 6)), disc: gl.mesh(M.disc()), ball: gl.mesh(M.sphere()), plus: gl.mesh(M.plus()), 
-            fieldGlass: gl.mesh(big.glass), fieldAgar: gl.mesh(big.agar), dishGlass: gl.mesh(small.glass), dishAgar: gl.mesh(small.agar),
+            arenaGlass: gl.mesh(M.tray(C.battle.radius, C.battle.radius, true).glass), fieldGlass: gl.mesh(big.glass), fieldAgar: gl.mesh(big.agar), dishGlass: gl.mesh(small.glass), dishAgar: gl.mesh(small.agar),
             mother0: gl.mesh(M.mother(0)), mother1: gl.mesh(M.mother(1)), mold: gl.mesh(M.mold())
         }
         kit.drop = gl.mesh(M.drop())
@@ -104,7 +104,7 @@
 
     // Mothers are never silent. One phrase at a time each; `turn` walks through the list, so nothing repeats in a row.
     var LINES = {
-        hungry: ['Хочу шесть клеток!', 'Тесно! Расширяемся!', 'За агар!'],
+        hungry: ['Хочу девять звёзд!', 'Тесно! Расширяемся!', 'За агар!'],
         eat: ['Ням!', 'Моё!', 'Расту!', 'М-м-м…', 'Ещё клетку!'],
         exact: ['Ровно! Обожаю!', 'Как в аптеке!', 'Пять с плюсом!', 'Вот это счёт!'],
         fight: ['Брысь!', 'Подвинься!', 'Тут теперь я!'],
@@ -162,11 +162,11 @@
             })
         }
         if (e.kind === 'warm') {
-            burst('dish' + e.owner, [1.5, 1.5], M.stops(e.owner, C.strains[e.mark])[0], 22, 3.4)
+            burst('dish' + e.owner, [1.5, 1.5], GLASS[e.mark], 8, 2.4)
             if (e.owner === viewer) petriSound.play('coin', e.id)
         }
         if (e.kind === 'heat') {
-            fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1900, text: C.degrees[e.mark] + '°: ' + HUES[e.mark] + ' ×' + C.double, colour: HEAT_INK[e.mark], big: true })
+            fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1900, text: C.degrees[e.mark] + '°: ' + HUES[e.mark], colour: HEAT_INK[e.mark], big: true })
             petriSound.play('belly', e.id)
             talk(1 - e.owner, e.mark > e.was ? 'hot' : 'cold', 300, true)
         }
@@ -283,8 +283,8 @@
         if (scale <= 0.01) return
         var pop = s.pop && now > s.pop ? Math.max(0, 1 - (now - s.pop) / 260) : 0, flash = s.flash && now > s.flash ? Math.max(0, 1 - (now - s.flash) / 200) * 0.55 : 0
         var picked = p === viewer && chosen.indexOf(s.cell) >= 0
-        // Heat is a dance floor. Whoever is about to go bad turns green and shakes.
-        var hot = game.players[p].heat > 1, ill = hot && sick[p].indexOf(s.cell) >= 0, hop = reduced ? 0 : picked ? Math.abs(Math.sin(now / 210)) * 0.16 : hot ? Math.abs(Math.sin(now / 170 + (s.col + s.row) * 1.6)) * 0.13 * g.k : 0
+        // Heat is a dance floor. Whoever does not fit turns green and shakes.
+        var hot = game.players[p].heat > 1, ill = sick[p].indexOf(s.cell) >= 0, hop = reduced ? 0 : picked ? Math.abs(Math.sin(now / 210)) * 0.16 : hot ? Math.abs(Math.sin(now / 170 + (s.col + s.row) * 1.6)) * 0.13 * g.k : 0
         gl.draw(kit.disc, { pos: [at.x + 0.06, -0.21 * g.k, at.z + 0.08], scale: scale * 0.78, mode: 2, mul: [0.1, 0.12, 0.14], alpha: 0.5 })
         if (ill) gl.draw(kit.disc, { pos: [at.x, -0.2 * g.k, at.z], scale: g.k * (0.72 + (reduced ? 0 : Math.sin(now / 160) * 0.1)), mode: 2, mul: [0.3, 0.62, 0.04], alpha: 0.95 })
         var cold = reduced || game.players[p].heat && !ill ? 0 : Math.sin(now / 21 + (s.col * 3 + s.row) * 2) * 0.02
@@ -293,8 +293,8 @@
     }
     var canAct = function() { return true }
 
-    // The glass takes the colour of the temperature.
-    var GLASS = [[0.2, 0.45, 1], [1, 0.8, 0.14], [0.98, 0.24, 0.14]], warmth = { field: 1, 0: 1, 1: 1 }
+    // Icy, clear and warm glass.
+    var GLASS = [[0.5, 0.76, 0.98], [0.72, 0.8, 0.83], [1, 0.56, 0.34]], warmth = { field: 1, 0: 1, 1: 1 }
     function glass(key, mark) {
         warmth[key] += (mark - warmth[key]) * (reduced ? 1 : 0.06)
         var w = warmth[key], a = GLASS[Math.floor(w)], b = GLASS[Math.min(2, Math.floor(w) + 1)], k = w - Math.floor(w)
@@ -372,10 +372,15 @@
     }
     // The sum in hand is the heart of the game: it is written large above the dish.
     function drawSum() {
-        if (!chosen.length || !canAct()) return
+        if (!chosen.length || !canAct()) {
+            // How crowded my dish is: the only limit of the 2048 half.
+            var full = game.players[viewer].cells.filter(Boolean).length, at0 = gl.project([layout.mine.x, 0, layout.mine.z - (DISH[1] + 0.1) * layout.mine.k])
+            pill(full + ' из ' + C.room + ' мест', at0.x, at0.y, Math.max(14, 0.4 * gl.unit()), full > C.room ? '#4d7a1c' : '#fff', full > C.room ? '#fff' : INK)
+            return
+        }
         var list = chosen.map(function(c) { return game.players[viewer].cells[c] }).filter(Boolean), g = layout.mine
         if (!list.length) return
-        var at = gl.project([g.x, 0, g.z - (DISH[1] + 0.15) * g.k]), sum = petriRules.total(list, game.heat), spell = petriAdvice.spell(list, game.heat), text = spell + (spell === String(sum) ? '' : ' = ' + sum)
+        var at = gl.project([g.x, 0, g.z - (DISH[1] + 0.15) * g.k]), sum = petriRules.total(list), spell = petriAdvice.spell(list), text = spell + (spell === String(sum) ? '' : ' = ' + sum)
         var px = Math.max(21, 0.62 * gl.unit())
         pill(text, at.x, Math.max(24, at.y), px, INK, '#fff')
     }

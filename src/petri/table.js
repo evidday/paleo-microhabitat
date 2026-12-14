@@ -21,7 +21,7 @@
         g.tiles.forEach(function(t) {
             if (t.unit) {
                 here[t.unit.id] = true
-                var u = units[t.unit.id] || (units[t.unit.id] = { born: now, from: [], big: [] })
+                var u = units[t.unit.id] || (units[t.unit.id] = { born: now, from: [] })
                 if (u.u && u.u.items.length !== t.unit.items.length) u.pop = now
                 u.u = t.unit; u.x = t.x; u.z = t.z
             }
@@ -33,7 +33,7 @@
     }
     // Mushrooms thrown from a dish start their flight there. `from` are places of the scene, not of the field.
     function launch(id, from, now) {
-        var u = units[id] || (units[id] = { born: now, from: [], big: [] }), first = u.u ? u.u.items.length : 0
+        var u = units[id] || (units[id] = { born: now, from: [] }), first = u.u ? u.u.items.length : 0
         from.forEach(function(p, i) { u.from[first + i] = { x: p.x, z: p.z, k: p.k, t: now + i * 90 } })
     }
     function fall(id, now) { meals[id] = { born: now } }
@@ -79,7 +79,7 @@
             gl.draw(kit.mold, { pos: [p.x, 0.02, p.z - 0.15], scale: 0.92 * grown, stretch: [1 - breath, 1 + breath, 1 - breath], lean: 0.2 })
         }
     }
-    // The way mold will take after this turn: crumbs run from the patch to its next cell, and that cell blinks green.
+    // The way mold will take after this round: crumbs run from the patch to its next cell, and that cell blinks green.
     function drawCreep(v) {
         R.creep(v.game).forEach(function(w) {
             var p = v.hexAt(v.game.tiles[w.from].x, v.game.tiles[w.from].z), q = v.hexAt(v.game.tiles[w.to].x, v.game.tiles[w.to].z), run = reduced ? 0 : v.now / 1500 % 1, blink = reduced ? 0.8 : 0.55 + Math.sin(v.now / 230) * 0.35
@@ -99,15 +99,11 @@
             return
         }
         u.items.forEach(function(m, i) {
-            // The colour of the shared dish puffs up, the others shrink and shiver.
-            var strong = m.c === C.strains[v.game.heat], goal = strong ? 1.24 : m.c ? 0.84 : 0.9, was = s.big[i] === undefined ? goal : s.big[i]
-            s.big[i] = was + (goal - was) * (reduced ? 1 : 0.1)
-            var o = spot(u, i), f = s.from[i], k = f && !reduced ? ease((now - f.t) / FLIGHT) : 1, x = at.x + o[0], z = at.z + o[1], scale = size(m.v) * GROW[u.items.length - 1] * s.big[i], y = 0.02, roll = 0
+            var o = spot(u, i), f = s.from[i], k = f && !reduced ? ease((now - f.t) / FLIGHT) : 1, x = at.x + o[0], z = at.z + o[1], scale = size(m.v) * GROW[u.items.length - 1], y = 0.02, roll = 0
             if (k < 1) { x = f.x + (x - f.x) * k; z = f.z + (z - f.z) * k; y += Math.sin(k * Math.PI) * 2.4; roll = (1 - k) * -5; scale *= f.k + (1 - f.k) * k }
             else if (!f) scale *= born
             if (scale <= 0.01) return
-            var hop = reduced || k < 1 ? 0 : Math.max(0, Math.sin(now / (strong ? 190 : 340) + i * 2.1 + s.x)) * (strong ? 0.13 : 0.03)
-            if (k === 1 && m.c && !strong && !reduced) x += Math.sin(now / 21 + (i + s.x) * 2) * 0.018
+            var hop = reduced || k < 1 ? 0 : Math.max(0, Math.sin(now / 300 + i * 2.1 + s.x)) * 0.05
             gl.draw(kit.disc, { pos: [x + 0.06, 0.04, z + 0.08], scale: scale * 0.75, mode: 2, mul: u.owner ? [0, 0, 0] : [0.3, 0.34, 0.36], alpha: 0.5 * k })
             gl.draw(figure(u.owner, m.c, m.v), { pos: [x, y + hop, z], scale: scale * (1 + pop * 0.15), lean: 0.5, roll: roll, flash: pop * 0.3 })
         })
@@ -131,11 +127,11 @@
         function bead(x, z, scale, colour, up, front) { gl.draw(kit.ball, { pos: [at.x + x, 0.42 + (up || 0) + (front || 0) * Math.sin(gl.camera.pitch), at.z + z + (front || 0) * Math.cos(gl.camera.pitch)], scale: scale, mul: colour }) }
         function jump(count, i) { return count >= C.goal - 2 && !reduced ? Math.abs(Math.sin(v.now / 200 + i)) * 0.15 : 0 }
         for (i = 0; i < all; i++) {
-            var mine = i < me, theirs = all - 1 - i < foe, x = (i - (all - 1) / 2) * 0.72, end = i === C.goal - 1, up = mine ? jump(me, i) : theirs ? jump(foe, i) : 0
+            var mine = i < me, theirs = all - 1 - i < foe, x = (i - (all - 1) / 2) * (8.2 / all), end = i === C.goal - 1, up = mine ? jump(me, i) : theirs ? jump(foe, i) : 0
             if (mine || theirs) bead(x, far, 0.31, [0.08, 0.09, 0.1], up)
             bead(x, far, mine || theirs ? 0.26 : end ? 0.24 : 0.14, mine ? SIDE[v.viewer] : theirs ? SIDE[1 - v.viewer] : end ? [0.45, 0.5, 0.52] : [0.8, 0.84, 0.85], up, mine || theirs ? 0.4 : 0)
         }
-        for (i = 0; i < C.moldLimit; i++) bead(-2.4 + i * 0.72, -far, i < n ? 0.25 : 0.14, i < n ? [0.36, 0.54, 0.12] : [0.8, 0.84, 0.85], i < n ? jump(n, i) : 0)
+        for (i = 0; i < C.goal; i++) bead(-2.5 + i * 0.68, -far, i < n ? 0.25 : 0.14, i < n ? [0.36, 0.54, 0.12] : [0.8, 0.84, 0.85], i < n ? jump(n, i) : 0)
         gl.draw(kit.mold, { pos: [at.x - 3.25, 0.25, at.z - far], scale: 0.45, lean: 0.4 })
     }
 
@@ -164,7 +160,9 @@
         var unit = gl.unit(), r = Math.max(11.5, 0.42 * unit), px = Math.max(12.5, 0.4 * unit)
         v.game.tiles.forEach(function(t) {
             var p = v.hexAt(t.x, t.z), at = gl.project([p.x, 0, p.z + 0.86])
-            if (t.kind === 'mother') { pill(R.land(v.game, t.owner) + ' из ' + C.goal, at.x, at.y, px, FILL[t.owner], TEXT[t.owner]); return }
+            // Stars: what the middle cells are worth.
+            if (R.price(t) > 1) { var top = gl.project([p.x, 0, p.z - 1.02]); ctx.font = '400 ' + px * 1.15 + 'px Russo, sans-serif'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = t.owner === 1 ? FILL[1] : '#fff'; ctx.strokeText('★★★', top.x, top.y); ctx.fillStyle = '#e09a00'; ctx.fillText('★★★', top.x, top.y) }
+            if (t.kind === 'mother') { pill('★ ' + R.land(v.game, t.owner) + ' из ' + C.goal, at.x, at.y, px, FILL[t.owner], TEXT[t.owner]); return }
             if (t.food && (!meals[t.food.id] || v.now < meals[t.food.id].born + FALL * 0.6)) return
             var n = String(R.number(v.game, t))
             if (t.mold) token(ctx, n, at.x, at.y, r, GREEN, '#fff', '#fff', 1)

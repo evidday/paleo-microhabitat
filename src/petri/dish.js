@@ -4,6 +4,8 @@
     'use strict'
     var C = petriConfig, N = C.dishSize, DIRS = ['left', 'down', 'right', 'up']
 
+    // The colour of a number.
+    function hue(v) { return v > 64 ? C.hues[64] : C.hues[v] }
     function bits(mask) {
         return C.classes.filter(function(b) { return mask & b })
     }
@@ -25,8 +27,7 @@
         return out
     }
 
-    // `paint` is the colour of this dish now: everything that fuses takes it.
-    function slide(cells, dir, paint) {
+    function slide(cells, dir) {
         var next = cells.map(function() { return null }), moves = [], merges = [], changed = false
         lines(dir).forEach(function(line) {
             var put = 0, last = null, lastCell = -1, done = false
@@ -34,8 +35,8 @@
                 var tile = cells[cell]
                 if (!tile) return
                 if (last && !done && canMerge(last, tile)) {
-                    last = next[lastCell] = { id: last.id, v: last.v * 2, c: paint }
-                    merges.push({ id: last.id, cell: lastCell, v: last.v, c: paint })
+                    last = next[lastCell] = { id: last.id, v: last.v * 2, c: hue(last.v * 2) }
+                    merges.push({ id: last.id, cell: lastCell, v: last.v, c: last.c })
                     moves.push({ id: tile.id, from: cell, to: lastCell, eaten: true })
                     done = changed = true
                     return
@@ -51,7 +52,7 @@
     }
 
     // A full dish where nothing can fuse. Then the next push throws the smallest ones out.
-    function jammed(cells) { return cells.every(Boolean) && !DIRS.some(function(d) { return slide(cells, d, 0).changed }) }
+    function jammed(cells) { return cells.every(Boolean) && !DIRS.some(function(d) { return slide(cells, d).changed }) }
 
-    window.petriDish = { slide: slide, canMerge: canMerge, bits: bits, jammed: jammed, DIRS: DIRS }
+    window.petriDish = { slide: slide, canMerge: canMerge, bits: bits, hue: hue, jammed: jammed, DIRS: DIRS }
 })()

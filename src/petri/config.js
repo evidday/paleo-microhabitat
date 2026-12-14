@@ -2,7 +2,7 @@
 ;(function() {
     'use strict'
 
-    // Colour bits. A colour is a temperature and nothing else; a grey newborn has no bits.
+    // Colour bits. A colour shows how big the number is, like in 2048, and means nothing else.
     var SHIELD = 1, BRAWL = 2, SPIT = 4, HEAL = 8
 
     window.petriConfig = {
@@ -11,22 +11,19 @@
 
         // --- temperature, three marks on both thermostats ---
         degrees: [10, 25, 40],
-        strains: [SHIELD, SPIT, BRAWL],       // the colour of each mark
-        double: 2,               // the colour of the shared dish counts twice, in attack and in defence
 
-        // --- moves: the only currency. A push, a turn of a thermostat and a planting cost one each ---
+        // --- moves: the only currency. A push and a planting cost one each, the thermostat is free ---
         moves: 5,
-        opening: [3, 7],         // moves of both scientists in the first round: whoever starts later gets more
+        opening: [3, 5],         // moves of both scientists in the first round: whoever starts later gets more
 
         // --- my dish: 2048 ---
         dishSize: 4,
-        // Cumulative % and the number of a newborn, for every mark: cold ones are rare but big, hot ones are many but small.
-        odds: [[[55, 2], [90, 4], [100, 8]], [[70, 2], [95, 4], [100, 8]], [[95, 2], [100, 4]]],
+        odds: [[70, 2], [95, 4], [100, 8]],   // cumulative % and the number of a newborn
+        // The colour of every number; bigger ones wear two and three colours at once.
+        hues: { 2: 0, 4: SHIELD, 8: SPIT, 16: BRAWL, 32: SPIT | BRAWL, 64: SHIELD | SPIT | BRAWL },
         // Newborns after every push at every mark of the own thermostat: +1, +2, +3. Fusions are pure 2048 and give nothing else.
-        // A hot dish that is too full at the end of the turn loses its biggest mushrooms.
         grow: [1, 2, 3],
-        crowd: 7,                // from eight on a hot dish is half full and too tight
-        spoil: 5,                // how many of the biggest ones go bad otherwise
+        room: 7,                 // so many live through the end of a turn; the rest go bad, the biggest first
         maxValue: 512,
 
         // --- shared dish: 11 free cells between two mothers, tall and narrow so that a phone shows it big ---
@@ -34,16 +31,18 @@
         bases: [11, 1],          // where the mothers sit
         hex: 1.56,               // centre to corner
         squad: 3,                // mushrooms that fit on one cell; their numbers add up
-        goal: 6,                 // whoever takes so many cells first wins; mold too
+        rich: [5, 6, 7],         // the cells of the middle row...
+        prize: 3,                // ...count as so many
+        goal: 9,                 // whoever holds so much land first wins; the same number for mold
         maxRounds: 12,           // then whoever has more cells
         // Nutrients are laid out once. The number grows with the distance from the closest mother.
-        needs: [[16, 20, 24], [40, 44, 48]],
+        needs: [[8, 12, 16, 24, 32], [24, 28, 32]],
 
         // --- mold starts in the middle and always takes the neighbour with the smallest number ---
-        moldStart: 24,
-        pace: [0, 1, 2],         // cells after every turn at every mark of the shared thermostat
-        moldFrom: 3,             // it wakes up in this round: time to settle down
-        moldLimit: 7,            // with so many cells mold beats both
+        moldStart: 28,
+        steam: 4,                // a round is hot or cold when its pushes lean so far from the middle mark
+        pace: [0, 1, 2],         // cells after every round at every mark of the shared thermostat
+        moldFrom: 1,             // the first round when it moves
 
         battle: {
             radius: 4.6, step: 0.1, maxTime: 5, pause: 0.45, reach: 0.8, spitRange: 2.9, speed: 2.2,

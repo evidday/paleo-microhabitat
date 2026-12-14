@@ -30,13 +30,13 @@ h1{font:400 clamp(46px,7.5vw,96px)/.95 Russo,sans-serif;margin:0 0 22px;text-wra
 .dial button{white-space:nowrap;min-width:58px;min-height:44px;padding:0 12px;border:0;border-radius:999px;background:transparent;font:400 19px/1 Russo,sans-serif}
 .dial button:hover:not(:disabled){background:#e9eeed}
 .dial button:disabled{color:var(--ink);opacity:.45}
-.dial button[aria-pressed=true],.dial button[aria-pressed=true]:hover{background:var(--dye);color:#fff;opacity:1}
-.dial button[aria-pressed=true]:nth-child(2){color:var(--ink)}
+.dial button[aria-pressed=true],.dial button[aria-pressed=true]:hover{background:var(--ink);color:#fff;opacity:1}
 .dial small{display:block;margin-top:3px;font:700 12px/1 Nunito,system-ui,sans-serif}
 #climate{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:baseline;gap:8px;min-height:40px;padding:8px 16px;border:0;border-radius:10px;background:transparent;white-space:nowrap;font:400 18px/1.2 Russo,sans-serif}
 #climate:active:not(:disabled){transform:translate(-50%,-50%)}
-#climate b{padding:4px 10px;border-radius:8px;background:var(--dye);color:#fff;font-weight:400}
-#climate[data-mark="1"] b{color:var(--ink)}
+#climate b{padding:4px 10px;border-radius:8px;background:#e4e9e9;color:var(--ink);font-weight:400}
+#climate[data-mark="0"] b{background:#cfe6fb}
+#climate[data-mark="2"] b{background:#ffc9ae}
 #climate em{font-style:normal;color:#566064}
 #climate em:empty{display:none}
 .fight #tools,.fight #toast,.fight .dial,.fight #climate{visibility:hidden}
