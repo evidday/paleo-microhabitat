@@ -6,22 +6,24 @@
 
     function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) }
 
-    // The thrown mushrooms against the ones on the cell; each side turns into a squad for the show. Owner 2 is mold.
-    function muster(attack, defend, t) {
-        return [attack, defend].map(function(u, side) { return { id: u.id, tile: t.id, owner: u.owner, mask: u.mask, share: u.mass, side: side, main: true, core: false } })
+    // The thrown mushrooms against the ones on the cell: every one brings its own crowd in its own colour. Owner 2 is mold.
+    function muster(p, attack, foe, defend, heat) {
+        return [[p, attack], [foe, defend]].reduce(function(out, s, side) {
+            return out.concat(s[1].map(function(c, i) { return { id: side * 10 + i, owner: s[0], mask: c.c, share: petriRules.worth(c, heat), side: side, main: !i, crowd: s[1].length, core: false } }))
+        }, [])
     }
-    // What the arena writes beside each side. The winner keeps the difference.
-    function power(a, d) { return [{ own: a, total: a, left: Math.max(0, a - d) }, { own: d, total: d, left: Math.max(0, d - a) }] }
+    // What the arena writes beside each side.
+    function power(a, d) { return [{ own: a, total: a }, { own: d, total: d }] }
 
     function recruits(list, push) {
         var out = [], rows = [[[], []], [[], []]]
         list.forEach(function(x) {
-            var n = x.core ? 1 : Math.max(1, Math.min(B.maxSquad, 3 + Math.floor(Math.log2(Math.max(1, x.share / 4)) * 1.5)))
+            var n = Math.max(1, Math.min(Math.ceil(B.maxSquad / x.crowd), 2 + Math.floor(Math.log2(Math.max(1, x.share / 4)) * 1.5)))
             for (var i = 0; i < n; i++) {
                 var hp = x.share / n, f = {
-                    id: out.length, unit: x.id, owner: x.owner, mask: x.mask, side: x.side, core: x.core, hp: hp, max: hp,
+                    id: out.length, unit: x.id, owner: x.owner, mask: x.mask, side: x.side, core: false, hp: hp, max: hp,
                     hit: hp * B.hit * push[x.side], range: x.mask & C.SPIT ? B.spitRange : B.reach,
-                    speed: x.core ? 0 : x.owner === 2 ? B.speed * 0.7 : x.mask & C.BRAWL ? B.speed * 1.25 : B.speed, wait: 0, x: 0, y: 0
+                    speed: x.owner === 2 ? B.speed * 0.7 : x.mask & C.BRAWL ? B.speed * 1.25 : B.speed, wait: 0, x: 0, y: 0
                 }
                 f.wait = (f.id * 7 % 5) * 0.08
                 out.push(f)
@@ -42,7 +44,7 @@
 
     // The show must tell the truth: the stronger side pushes a little harder until it wins the simulation.
     function fight(list, force, record) {
-        var wanted = force[0].total > force[1].total ? 0 : 1, push = [1, 1], result
+        var wanted = force[0].total >= force[1].total ? 0 : 1, push = [1, 1], result
         for (var i = 0; i < 40; i++) {
             result = simulate(list, push, record)
             if (result.winner === wanted && !result.draw) break

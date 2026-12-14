@@ -1,9 +1,9 @@
 // Controls and words around the scene. Only dispatches actions and reads state.
 ;(function() {
     'use strict'
-    var C = petriConfig, R = petriRules, D = petriDish
+    var C = petriConfig, R = petriRules, A = petriAdvice
     var chosen = [], toastTimer = null, opened = false, touch = null, idle = false, idleTimer = null, goalShown = 0, learned = {}
-    try { learned = JSON.parse(localStorage.getItem('petri-lessons-5') || '{}') } catch (e) {}
+    try { learned = JSON.parse(localStorage.getItem('petri-lessons-6') || '{}') } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
     function game() { return store.state.petri }
@@ -15,7 +15,7 @@
         learned[key] = true
         keep()
     }
-    function keep() { try { localStorage.setItem('petri-lessons-5', JSON.stringify(learned)) } catch (e) {} }
+    function keep() { try { localStorage.setItem('petri-lessons-6', JSON.stringify(learned)) } catch (e) {} }
     // The only words on the table: they appear when the player asks about something, then leave.
     function note(text) {
         $('toast').textContent = text
@@ -26,60 +26,51 @@
 
     // What a cell is, in one line.
     function describe(t, who) {
-        var g = game(), n = R.number(t)
-        if (t.kind === 'mother') return t.owner === who ? 'Твоя грибница. Вырасти её до ' + C.goal : 'Чужая грибница. Её не тронешь, только обгонишь'
-        if (t.unit) return t.unit.owner === who ? 'Твоя колония. Устоит до твоего хода и всё впитает' : 'Чтобы выгнать, собери больше ' + n + '. Останется разница'
-        if (t.mold) return 'Плесень ' + n + '. Собери ' + n + ' или больше и раствори её: грибнице +' + C.cleanGrow
-        if (t.food) return (t.food.kind === 'rolls' ? 'Споры дают роллы. ' : 'Питательные вещества. ') + 'Собери ' + n + ', ровная сумма даёт ×' + C.exact
-        if (t.owner === who) return 'Твоя земля. Каждые ' + C.landPerRoll + ' клетки дают ещё ролл за ход'
-        return t.owner >= 0 ? 'Чужая земля' : 'Пусто. Сюда может капнуть питание'
+        var g = game(), n = R.number(g, t), mine = t.owner === who
+        if (t.kind === 'mother') return mine ? 'Твоя грибница. Сажай рядом с ней' : 'Чужая грибница. Её не тронешь'
+        if (t.unit) return mine ? 'Твоя клетка. Отнимут, если соберут больше ' + n : 'Чужая клетка. Собери больше ' + n
+        return t.mold ? 'Плесень. Собери ' + n + ' или больше' : 'Питание. Собери ' + n + ' или больше. Ровно: ход бесплатный'
     }
 
     function hand() { var g = game(); return chosen.map(function(c) { return g.players[g.active].cells[c] }) }
-    function spent() { var g = game(); return g.players[g.active].sent >= C.throws }
     // What the chosen mushrooms can do on every cell in reach.
-    function targets() { return chosen.length && mine() && !spent() ? petriAdvice.verdicts(game(), game().active, hand()) : [] }
+    function targets() { return chosen.length && mine() ? A.verdicts(game(), game().active, hand()) : [] }
 
     // One short line and one gesture at a time. After the lessons the hand returns only if the player is stuck.
     function swipeCue(dir) {
         var s = { left: [7, 4], right: [4, 7], up: [13, 1], down: [1, 13] }[dir]
         return { drag: true, path: [{ zone: 'dish', id: s[0] }, { zone: 'dish', id: s[1] }] }
     }
-    var LESSONS = { roll: 3, slide: 3, plant: 3, end: 2, heat: 2 }
+    var LESSONS = { slide: 3, plant: 3, warm: 2, heat: 2 }
     var BUSY = ['что-то сеет', 'протирает очки', 'хихикает над чашкой', 'пишет в журнал', 'подозрительно молчит', 'считает в уме']
     function lesson() {
         var g = game(), who = me()
         if (g.phase !== 'play') return { text: '' }
-        if (!mine()) return { text: g.mode === 'room' ? 'Ход соперника' : 'Доктор ' + C.doctors[1 - who] + ' ' + BUSY[(g.round - 1) % BUSY.length] + '…' }
-        if (!learned.goal) return { text: 'Вырасти свою грибницу до ' + C.goal + ' раньше соседа', cue: { path: [{ zone: 'field', id: g.bases[who] }] } }
-        var step = petriAdvice.next(g, who)
+        if (!mine()) return { text: g.active === who ? 'Ходы кончились' : g.mode === 'room' ? 'Ход соперника' : 'Доктор ' + C.doctors[g.active] + ' ' + BUSY[(g.round - 1) % BUSY.length] + '…' }
+        if (!learned.goal) return { text: 'Займи ' + C.goal + ' клеток раньше соседа', cue: { path: [{ zone: 'field', id: g.bases[who] }] } }
+        var step = A.next(g, who)
         // The words always stay; the hand leaves after a few turns and returns when the player is stuck.
         if ((learned[step.kind] || 0) >= LESSONS[step.kind] && !idle) { step.cue = null; step.calm = true; step.text = step.quiz || step.text; return step }
         if (chosen.length && step.kind === 'plant') step.cue.path = step.cue.path.filter(function(s) { return s.zone !== 'dish' || chosen.indexOf(s.id) < 0 })
         if (step.kind === 'slide') step.cue = swipeCue(step.dir)
-        // Buttons lie over the scene, so they pulse themselves instead of the drawn hand.
-        if (step.kind === 'roll') step.cue = null
         return step
     }
-    function practise(kind) { if ((learned[kind] || 0) < LESSONS[kind]) { learned[kind] = (learned[kind] || 0); learned[kind]++; keep() } }
+    function practise(kind) { if ((learned[kind] || 0) < LESSONS[kind]) { learned[kind] = (learned[kind] || 0) + 1; keep() } }
 
     // News that cannot be drawn is told once or twice in words.
     var news = { text: '', until: 0, seen: 0 }
     function readNews(g, who) {
         if (g.eventId < news.seen) news = { text: '', until: 0, seen: 0 }
-        g.events.forEach(function(e) {
+        g.events.forEach(function(e, i) {
             if (e.id <= news.seen) return
             news.seen = e.id
-            var text = ''
+            var text = '', after = g.events[i + 1]
             function once(key, times, words) { if ((learned[key] || 0) < times) { learned[key] = (learned[key] || 0) + 1; keep(); text = words } }
-            if (e.kind === 'pay' && e.owner === who) {
-                if (e.exact) once('exact', 1, 'Ровно! Порция ×' + C.exact)
-                else if (e.spare) once('spare', 2, 'Впитали, но ' + e.spare + ' лишних. Ровно дало бы ×' + C.exact)
-                if (e.salad) once('salad', 1, 'Три разных цвета вместе: ещё ролл')
-            }
-            if (e.kind === 'plant' && e.owner === who && (e.what === 'put' || e.what === 'add')) once('wait', 2, 'Колония сидит. Устоит до твоего хода и всё впитает')
-            if (e.kind === 'death' && e.owner === who) once('lost', 2, 'Колонию выгнали: чужая сумма больше')
-            if (e.kind === 'mold') once('rot', 2, 'Питание протухло. Плесень на ' + C.moldLimit + ' клетках победит обоих')
+            if (e.kind === 'plant' && e.owner === who && e.exact) once('exact', 2, 'Ровно! Этот ход бесплатный')
+            if (e.kind === 'slide' && e.owner === who && e.gone.length) once('full', 2, 'Чашка забита: два самых мелких улетели')
+            if (e.kind === 'heat' && e.owner !== who) once('foe-heat', 2, 'Сосед повернул градусник: ' + A.HUE[e.mark] + ' стали вдвое сильнее')
+            if (e.kind === 'death' && e.owner === who && after && after.kind === 'plant') once('lost', 2, 'Клетку отняли: чужая сумма больше')
+            if (e.kind === 'mold') once('rot', 2, 'Плесень берёт клетку с самым маленьким числом. Следующая мигает зелёным')
             if (!text) return
             news.text = text
             news.until = performance.now() + 3800
@@ -87,7 +78,7 @@
         })
         if (performance.now() < news.until) return news.text
         var m = R.moldy(g)
-        return mine() && m >= C.moldLimit - 2 && !spent() ? 'Плесени ' + m + ' из ' + C.moldLimit + '! Ещё чуть-чуть, и она победит' : ''
+        return mine() && m >= C.moldLimit - 2 ? 'У плесени ' + m + ' ' + R.plural(m, 'клетка', 'клетки', 'клеток') + ' из ' + C.moldLimit + '! Ещё чуть-чуть, и она победит' : ''
     }
     function awake() {
         idle = false
@@ -96,8 +87,17 @@
     }
 
     // The scene says everything with pictures; screen readers get the same facts in words.
-    function spoken(g, p, can) {
-        return 'Раунд ' + g.round + '. ' + (can ? 'Твой ход' : 'Ход соперника') + '. Роллов: ' + p.rolls + ', действий: ' + (C.throws - p.sent) + '. Температура ' + C.degrees[g.heat] + '. Плесени ' + R.moldy(g) + ' из ' + C.moldLimit + '. Грибницы: оранжевая ' + g.tiles[g.bases[0]].unit.mass + ', синяя ' + g.tiles[g.bases[1]].unit.mass + '.'
+    function spoken(g, who) {
+        var p = g.players[who], my = g.active === who
+        return 'Раунд ' + g.round + ' из ' + C.maxRounds + '. ' + (my ? 'Твой ход, осталось ' + p.moves : 'Ход соперника') + '. Общая чашка ' + C.degrees[g.heat] + '°, твоя ' + C.degrees[p.heat] + '°. Клеток: у тебя ' + R.land(g, who) + ', у соперника ' + R.land(g, 1 - who) + ', у плесени ' + R.moldy(g) + '.'
+    }
+    // Both thermostats look and work the same: three marks, the active one is filled with its colour.
+    function dial(id, mark, can, ready) {
+        Array.from($(id).children).forEach(function(b, i) {
+            b.disabled = !can
+            b.setAttribute('aria-pressed', mark === i)
+            b.classList.toggle('ready', ready === i)
+        })
     }
 
     function carrying() { return !!(touch && touch.carry) }
@@ -105,50 +105,33 @@
     function render() {
         var g = game()
         if (!g.players) return
-        var who = me(), p = g.players[who], can = mine(), left = C.throws - p.sent
+        var who = me(), p = g.players[who], can = mine()
         if (!can || chosen.some(function(c) { return !p.cells[c] })) chosen = []
         $('setup').hidden = true
         $('game').hidden = false
         petriView.sync(g, who)
         var step = lesson(), marks = targets(), fight = petriView.busy()
-        petriView.open(can ? petriAdvice.open(g, who) : [])
+        petriView.open(can ? A.open(g, who) : [])
         petriView.mark(chosen, marks, carrying() ? null : step.cue)
         $('say').textContent = fight ? '' : readNews(g, who) || step.text
         $('game').classList.toggle('fight', fight)
-        $('degrees').textContent = C.degrees[g.heat] + '°'
-        $('climate').dataset.mark = g.heat
-        $('cooler').disabled = !can || !left || g.heat < 1
-        $('warmer').disabled = !can || !left || g.heat > 1
-        C.strains.forEach(function(c, i) {
-            var b = $('own-heat').children[i]
-            b.disabled = !can
-            b.setAttribute('aria-pressed', p.heat === i)
-            b.firstChild.style.background = C.palette[who][c]
-        })
+        // Buttons lie over the scene, so they pulse themselves instead of the drawn hand.
+        dial('own-heat', p.heat, can, can && step.kind === 'warm' && !step.calm ? step.mark : -1)
+        dial('climate', g.heat, can, can && step.kind === 'heat' && !step.calm ? step.mark : -1)
         if (!learned.goal && can && !goalShown) goalShown = setTimeout(function() { learn('goal'); render() }, 3600)
-
-        $('roll').disabled = !can || !p.rolls
-        $('roll-price').textContent = p.rolls
-        $('roll').setAttribute('aria-label', 'Ролл, осталось ' + p.rolls)
-        $('roll').classList.toggle('ready', can && step.kind === 'roll' && !step.calm)
-        $('climate').classList.toggle('ready', can && step.kind === 'heat' && !step.calm)
-        $('end').disabled = !can
-        $('end').classList.toggle('ready', can && step.kind === 'end')
-        $('end-text').textContent = can ? 'Готово' : 'Ждём'
-        $('end-more').textContent = !can ? '' : left ? 'ещё ' + left + ' ' + R.plural(left, 'действие', 'действия', 'действий') : 'ход сделан'
-        $('status').textContent = spoken(g, p, can)
+        $('status').textContent = spoken(g, who)
         if (g.mode === 'room' && !petriRoom.connected()) note('Связь с другом прервалась, ход подождёт')
         if (!fight) over(g, who)
     }
-    // The roll button stands under the dish, wherever the scene puts it.
+    // Every thermostat stands by its own dish, wherever the scene puts it.
     function place() {
         if (!game().players || !petriView.ready()) return
-        var at = petriView.point('roll'), box = $('game').getBoundingClientRect()
-        $('rolls').style.left = at.x - box.left + 'px'
-        $('rolls').style.top = at.y - box.top + 'px'
-        at = petriView.point('heat')
-        $('climate').style.left = at.x - box.left + 'px'
-        $('climate').style.top = at.y - box.top + 'px'
+        var box = $('game').getBoundingClientRect()
+        ;[['own-heat', 'own'], ['climate', 'shared']].forEach(function(x) {
+            var at = petriView.point(x[1])
+            $(x[0]).style.left = at.x - box.left + 'px'
+            $(x[0]).style.top = at.y - box.top + 'px'
+        })
     }
 
     function over(g, who) {
@@ -161,7 +144,7 @@
         var mold = g.winner === 2, p = g.players[who], names = local || g.mode === 'room' && who ? C.doctors : ['ты', C.doctors[1]]
         if (g.mode === 'room') names = who ? ['друг', 'ты'] : ['ты', 'друг']
         $('over-title').textContent = mold ? 'Победила плесень' : g.winner < 0 ? 'Ничья' : local ? 'Победил доктор ' + C.doctors[g.winner] : win ? 'Опыт удался!' : g.mode === 'room' ? 'Победил друг' : 'Победил доктор ' + C.doctors[1]
-        $('over-text').textContent = (mold ? 'Она заняла ' + C.moldLimit + ' клеток. Наука не пострадала, пострадали учёные.' : g.winner < 0 ? 'Обе грибницы одинаковые.' : g.cause === 'time' ? 'Раунды вышли, победила грибница побольше.' : 'Грибница доросла до ' + C.goal + '.') + (local ? '' : ' Ровных сумм: ' + p.exact + ' из ' + p.eaten + '.')
+        $('over-text').textContent = (mold ? 'Она заняла ' + C.moldLimit + ' клеток. Наука не пострадала, пострадали учёные.' : g.winner < 0 ? 'Клеток поровну.' : g.cause === 'time' ? 'Раунды вышли. У победителя больше клеток.' : C.goal + ' клеток заняты.') + (local ? '' : ' Твой самый большой гриб: ' + p.best + '. Ровных сумм: ' + p.exact + '.')
         $('journal').innerHTML = petriJournal.chart(g, names)
         setTimeout(function() { if (game().phase === 'over' && !box.open) box.showModal() }, 1100)
     }
@@ -175,32 +158,24 @@
         practise('slide')
         send('P_SLIDE', { dir: dir })
     }
-    function roll() {
+    function warm(mark) {
         var g = game()
         if (!g.players || !mine()) return
-        var p = g.players[g.active]
-        if (!p.rolls) { note('Роллы кончились. Новые придут в начале хода'); return }
-        if (R.leaving(p.cells).length) note('Места мало: самые мелкие уступили новым')
-        chosen = []
-        learn('goal')
-        practise('roll')
-        send('P_ROLL')
+        if (g.players[g.active].heat !== mark) { chosen = []; practise('warm'); send('P_WARM', { mark: mark }) }
+        note('Сросшиеся станут ' + A.DYE[mark])
     }
-
-    function heat(by) {
-        if (!game().players || !mine() || spent()) return
-        chosen = []
-        practise('heat')
-        note(by + game().heat === 0 ? 'Холод: плесень спит, капель меньше. На один круг' : by + game().heat === 2 ? 'Жара: капель больше, плесень вдвое быстрее. На один круг' : 'Комнатная температура')
-        send('P_HEAT', { by: by })
+    var MOLD = ['плесень спит', 'плесень ползёт', 'плесень бежит']
+    function heat(mark) {
+        var g = game()
+        if (!g.players || !mine()) return
+        if (g.heat !== mark) { chosen = []; practise('heat'); send('P_HEAT', { mark: mark }) }
+        note(A.HUE[mark][0].toUpperCase() + A.HUE[mark].slice(1) + ' ×' + C.double + ', ' + MOLD[mark])
     }
-    function end() { if (game().players && mine()) { chosen = []; practise('end'); send('P_END') } }
 
     function tapDish(cell) {
         var g = game(), t = cell >= 0 && g.players[g.active].cells[cell], at = chosen.indexOf(cell)
         if (!t) chosen = []
         else if (at >= 0) chosen.splice(at, 1)
-        else if (spent()) note('За ход два действия. Жми «Готово»')
         else if (chosen.length >= C.squad) note('На клетку влезают только трое')
         else chosen.push(cell)
         render()
@@ -215,8 +190,8 @@
             send('P_PLANT', { cells: cells, tile: id })
             return
         }
-        if (mark) note(mark.text === 'тут уже трое' ? 'На клетку влезают только трое' : 'Не хватает: ' + R.total(hand()) + ' из ' + (tile.unit && tile.unit.owner !== g.active ? 'больше чем ' : '') + R.number(tile))
-        else if (chosen.length && R.number(tile) && tile.kind !== 'mother') note(spent() ? 'За ход два действия. Жми «Готово»' : 'Далеко. Колонию сажают рядом со своей землёй')
+        if (mark) note(tile.owner === g.active ? 'На клетку влезают только трое' : 'Не хватает: ' + R.total(hand(), g.heat) + '. ' + (tile.unit ? 'Нужно больше ' : 'Нужно ') + R.number(g, tile))
+        else if (chosen.length && tile.kind !== 'mother') note('Далеко. Сажай рядом со своими клетками')
         else note(describe(tile, g.active))
         render()
     }
@@ -267,7 +242,7 @@
             if (far < 26) return
             if (touch.item) {
                 // Whatever was chosen before travels together with the mushroom under the finger.
-                if (chosen.indexOf(touch.item.cell) < 0) chosen = chosen.length < C.squad && !spent() ? chosen.concat(touch.item.cell) : [touch.item.cell]
+                if (chosen.indexOf(touch.item.cell) < 0) chosen = chosen.length < C.squad ? chosen.concat(touch.item.cell) : [touch.item.cell]
                 touch.carry = { x: e.clientX - sceneBox().left, y: e.clientY - sceneBox().top, cells: chosen.slice(), items: hand() }
                 petriView.carry(touch.carry)
                 render()
@@ -289,8 +264,6 @@
             awake()
             if (petriView.busy()) { petriView.hurry(); return }
             if (dir) { e.preventDefault(); slide(dir) }
-            else if (e.code === 'KeyR') { e.preventDefault(); roll() }
-            else if (e.code === 'KeyE') { e.preventDefault(); end() }
             else if (e.code === 'Escape') { chosen = []; render() }
         })
     }
@@ -338,19 +311,18 @@
     function mount() {
         mountDialogs()
         $('play').addEventListener('click', function() { start('solo') })
-        $('end').addEventListener('click', end)
-        $('roll').addEventListener('click', roll)
         $('music-toggle').addEventListener('click', nurseryMusic.toggle)
         nurseryMusic.notify()
-        $('cooler').addEventListener('click', function() { heat(-1) })
-        $('warmer').addEventListener('click', function() { heat(1) })
-        C.strains.forEach(function(c, i) {
-            var b = document.createElement('button')
-            b.type = 'button'
-            b.append(document.createElement('i'), C.degrees[i] + '°')
-            b.setAttribute('aria-label', C.degrees[i] + ' градусов: чаще растёт ' + C.names[c])
-            b.addEventListener('click', function() { if (!mine()) return; send('P_WARM', { mark: i }); note(C.degrees[i] + '°: чаще растёт ' + C.names[c] + ', ' + C.latin[c]) })
-            $('own-heat').append(b)
+        ;[['own-heat', warm], ['climate', heat]].forEach(function(x) {
+            C.degrees.forEach(function(degree, i) {
+                var b = document.createElement('button')
+                b.type = 'button'
+                b.textContent = degree + '°'
+                b.style.setProperty('--dye', C.palette[C.strains[i]])
+                b.setAttribute('aria-label', degree + '°: ' + (x[1] === warm ? 'сросшиеся станут ' + A.DYE[i] : A.HUE[i] + ' вдвое сильнее, ' + MOLD[i]))
+                b.addEventListener('click', function() { x[1](i) })
+                $(x[0]).append(b)
+            })
         })
         ;['left', 'up', 'down', 'right'].forEach(function(dir) { $('go-' + dir).addEventListener('click', function() { slide(dir) }) })
         bindScene()

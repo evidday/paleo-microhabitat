@@ -2,7 +2,9 @@
 // `style` switches single habits off, so tests can measure whether the decisions matter.
 ;(function() {
     'use strict'
-    var C = petriConfig, D = petriDish, R = petriRules, CARE = 0.1
+    var C = petriConfig, D = petriDish, R = petriRules, MARKS = [0, 1, 2]
+    // What the bot cares about, in cells: 1 is "one more cell".
+    var W = { cell: 1, foe: 0.9, race: 2, mold: 0.6, free: 0.3, strong: 0.07, dial: 0.11, chill: 0.5, turn: 0.3, waste: 0.016, go: 1.05, last: 0.4, add: 0.22, paint: 8, prey: 0.5, stay: 5, keep: 4, spores: 5 }
 
     // Every set of one, two or three dish mushrooms, one per distinct set of numbers and colours.
     function sets(cells) {
@@ -16,93 +18,86 @@
         return out
     }
 
-    function worth(g, p, pay, style) {
-        if (!pay) return 0
-        var near = Math.max(R.mother(g, 0).mass, R.mother(g, 1).mass) / C.goal
-        return (pay.kind === 'grow' ? pay.amount * (1.2 + near) : pay.amount * (1.2 - near * 0.8)) + (pay.salad && !style.plain ? C.salad * 0.8 : 0)
-    }
-    // Could the rival throw this sum out with the three biggest mushrooms of the rival dish?
-    function risk(g, p, t, sum) {
-        if (!R.open(g, 1 - p, t)) return 0.05
-        var best = g.players[1 - p].cells.filter(Boolean).map(function(c) { return c.v }).sort(function(a, b) { return b - a }).slice(0, C.squad)
-        return best.reduce(function(s, v) { return s + v }, 0) > sum ? 0.45 : 0.12
-    }
-    // A cell of land is worth a share of a roll every turn and opens what lies behind it.
-    function land(g, p, t) {
-        return (t.owner === p ? 0 : 0.5) + (t.owner === 1 - p ? 0.3 : 0) + R.near(t.id).reduce(function(sum, n) { var x = g.tiles[n]; return sum + (R.open(g, p, x) ? 0 : x.food ? 0.35 : 0.08) }, 0)
-    }
-    // The closer mold is to winning, the dearer every moldy cell.
-    function dread(g) { return 0.6 + Math.pow((R.moldy(g) + R.creeping(g).length) / C.moldLimit, 2) * 14 }
-
-    // The best throw. `ready` asks only for throws that finish the job.
-    function plan(g, p, style, ready) {
-        var best = null, going = {}, options = sets(g.players[p].cells), soil = R.soil(g).filter(function(t) { return R.open(g, p, t) })
-        R.creeping(g).forEach(function(w) { going[w.to] = true })
-        options.forEach(function(o) {
-            soil.forEach(function(t) {
-                var what = R.deed(g, p, o.items, t)
-                if (!what || style.calm && what === 'attack' || style.dirty && what === 'clean') return
-                if (style.only && t.food && t.food.kind !== style.only) return
-                var sum = R.total(o.items), mask = R.mask(o.items), price = sum * 0.07 + o.cells.length * 0.05, s
-                var old = what === 'add' ? worth(g, p, R.meal(g, t.food, t.unit.mass, t.unit.mask), style) : 0
-                if (what === 'add') { sum += t.unit.mass; mask |= t.unit.mask }
-                if (what === 'attack') { sum -= t.unit.mass; mask = 0 }
-                var pay = what === 'clean' ? null : R.meal(g, t.food, sum, mask), keep = 1 - risk(g, p, t, sum)
-                if (style.sloppy && pay && pay.exact) pay.amount = R.portion(g, t.food)
-                if (ready && !(pay && pay.exact) && what !== 'clean') return
-                if (what === 'clean') s = C.cleanGrow * 1.3 + dread(g) + land(g, p, t)
-                else {
-                    s = pay ? (worth(g, p, pay, style) - old + (old ? 0 : land(g, p, t))) * keep : old ? 0 : 0.25
-                    if (what === 'attack') s += 0.6 + worth(g, 1 - p, R.meal(g, t.food, t.unit.mass, t.unit.mask), style)
-                    if (what === 'put' && (going[t.id] || t.food.life < 2)) s += dread(g) * 0.5
-                }
-                s -= price
-                if (style.greedy) s = 0.1 + (g.round * 7 + t.id * 5 + o.cells[0]) % 7
-                if (s > 0 && (!best || s > best.s)) best = { s: s, cells: o.cells, tile: t.id }
-            })
-        })
-        return best && { type: 'P_PLANT', cells: best.cells, tile: best.tile, s: best.s }
+    // How solid my colonies stand against the rival ones at this temperature.
+    function stand(g, p, heat) {
+        return R.soil(g).reduce(function(sum, t) { return t.unit ? sum + (t.owner === p ? 1 : -1) * Math.log2(1 + R.number(g, t, heat)) : sum }, 0)
     }
 
-    // Moving the shared thermostat: everybody who sits on nutrients eats more or less, and mold runs or sleeps. Worth it only when that beats a plain planting.
-    function climate(g, p) {
-        var best = null, soil = R.soil(g), moldy = R.moldy(g)
-        var rotten = soil.filter(function(t) { return t.food && !t.unit && t.food.life <= 1 }).length
-        ;[-1, 1].forEach(function(by) {
-            var mark = g.heat + by, s = 0
-            if (!(mark in C.degrees)) return
+    // Whose cells mold takes after this turn at this temperature: theirs are good news. Doubled cells are safer, so heat feeds on the weak.
+    function prey(g, p, heat) {
+        return R.creep(g, heat).reduce(function(sum, w) { var t = g.tiles[w.to]; return sum + (t.owner < 0 ? 0 : t.owner === p ? -1 : 1) }, 0)
+    }
+
+    // The best planting at every temperature that can still be set this turn.
+    function plan(g, p, style) {
+        var pl = g.players[p], options = sets(pl.cells), soil = R.soil(g).filter(function(t) { return R.open(g, p, t) }), best = null
+        var mine = R.land(g, p), foe = R.land(g, 1 - p), mold = R.moldy(g), now = stand(g, p, g.heat), night = style.dirty ? 0 : prey(g, p, g.heat)
+        var alarm = style.dirty ? 0 : W.mold * Math.pow(mold / C.moldLimit, 3), race = W.race * Math.pow(foe / C.goal, 3)
+        MARKS.forEach(function(heat) {
+            var turns = heat !== g.heat
+            if (turns && (style.stiff || pl.moves < 2)) return
+            var view = { tiles: g.tiles, heat: heat }, next = R.creep(g, heat).map(function(w) { return w.to })
+            var base = turns ? (stand(g, p, heat) - now) * W.dial - W.turn + (C.pace[g.heat] - C.pace[heat]) * alarm * W.chill + (style.dirty ? 0 : (prey(g, p, heat) - night) * W.prey) : 0
             soil.forEach(function(t) {
-                if (!t.unit || t.unit.core) return
-                var u = t.unit, own = u.owner === p, now = worth(g, u.owner, R.meal(g, t.food, u.mass, u.mask), {}), then = worth(g, u.owner, R.meal({ heat: mark }, t.food, u.mass, u.mask), {})
-                s += (then - now) * (own ? 1 - risk(g, p, t, u.mass) : -1)
+                var need = R.number(view, t)
+                options.forEach(function(o) {
+                    var what = R.deed(view, p, o.items, t), s
+                    if (!what || style.calm && what === 'attack' || style.dirty && what === 'clean') return
+                    var sum = R.total(o.items, heat), raw = o.items.reduce(function(a, c) { return a + c.v }, 0)
+                    if (what === 'add') {
+                        // Help only a cell that somebody is about to take.
+                        s = W.add * Math.log2((need + sum) / need) * (next.indexOf(t.id) >= 0 && !style.dirty ? 2 : R.open(g, 1 - p, t) ? 1 : 0.2)
+                    } else {
+                        s = W.cell + W.strong * Math.log2(sum) + (what === 'attack' ? W.foe + race : 0) + (what === 'clean' ? alarm : 0)
+                        if (!style.blunt && R.exact(view, o.items, t)) s += W.free
+                        if (what === 'eat' && next.indexOf(t.id) >= 0 && !style.dirty) s += 0.1
+                        if (mine + 1 >= C.goal) s += 50
+                    }
+                    s += base - raw * W.waste
+                    if (style.wild) s = 1 + (g.round * 7 + t.id * 5 + o.cells[0] * 3) % 7
+                    if (!best || s > best.s) best = { s: s, cells: o.cells, tile: t.id, heat: heat }
+                })
             })
-            // Mold is everybody's trouble, so only a part of it counts as mine.
-            s -= (C.pace[mark] - C.pace[g.heat]) * (Math.ceil(moldy / C.creep) + rotten) * dread(g) * CARE
-            if (s > 0 && (!best || s > best.s)) best = { type: 'P_HEAT', by: by, s: s }
         })
         return best
     }
-    // The strain that already has the biggest weight in the dish merges best.
-    function mark(g, p) {
-        var weight = C.strains.map(function(c) { return g.players[p].cells.reduce(function(sum, x) { return sum + (x && x.c === c ? x.v : 0) }, 0) })
-        return weight[g.players[p].heat] >= Math.max.apply(null, weight) * 0.75 ? g.players[p].heat : weight.indexOf(Math.max.apply(null, weight))
+
+    // The colour that pays best on the shared dish: mine there and at home, against theirs.
+    function wish(g, p) {
+        var sum = MARKS.map(function(heat) {
+            var c = C.strains[heat], s = (heat === g.heat ? W.stay : 0) + (heat === g.players[p].heat ? W.keep : 0)
+            g.tiles.forEach(function(t) { if (t.unit) t.unit.items.forEach(function(m) { if (m.c === c) s += m.v * (t.owner === p ? 1 : -1.2) }) })
+            g.players[p].cells.forEach(function(m) { if (m && m.c === c) s += m.v * 0.7 })
+            return s
+        })
+        return sum.indexOf(Math.max.apply(null, sum))
+    }
+
+    // One push ahead: fuse as much as possible and look what it opens.
+    function push(cells, style) {
+        var best = null
+        function gain(s) { return s.merges.reduce(function(sum, m) { return sum + m.v + W.spores }, 0) }
+        D.DIRS.forEach(function(dir) {
+            var s = D.slide(cells, dir, 1), v
+            if (!s.changed && cells.some(Boolean)) return
+            v = gain(s)
+            if (style.lazy) v = -v
+            else v += 0.6 * Math.max.apply(null, D.DIRS.map(function(d) { return gain(D.slide(s.cells, d, 1)) }))
+            if (!best || v > best.v) best = { v: v, dir: dir }
+        })
+        return best || { v: 0, dir: 'left' }
     }
 
     function choose(g, style) {
         style = style || {}
-        var p = g.active, pl = g.players[p], free = pl.cells.filter(function(c) { return !c }).length
-        if (pl.rolls && !style.tepid && pl.heat !== mark(g, p)) return { type: 'P_WARM', mark: mark(g, p) }
-        if (pl.rolls && free >= C.rollSize) return { type: 'P_ROLL' }
-        var can = pl.sent < C.throws, act = can && plan(g, p, style, true)
-        var turn = can && !style.stiff && climate(g, p)
-        if (act) return turn && turn.s > act.s ? turn : act
-        var way = style.lazy ? null : D.path(pl.cells, 3)
-        if (way) return { type: 'P_SLIDE', dir: way[0] }
-        if (pl.rolls && R.leaving(pl.cells).every(function(i) { return pl.cells[i].v < 8 })) return { type: 'P_ROLL' }
-        act = can && plan(g, p, style, false)
-        turn = can && !style.stiff && climate(g, p)
-        return turn && turn.s > 0.6 && (!act || turn.s > act.s) ? turn : act || { type: 'P_END' }
+        var p = g.active, pl = g.players[p]
+        if (pl.moves < 1) return { type: 'P_END' }
+        var act = plan(g, p, style)
+        if (act && act.s > (pl.moves > 2 ? W.go : W.last)) return act.heat !== g.heat ? { type: 'P_HEAT', mark: act.heat } : { type: 'P_PLANT', cells: act.cells, tile: act.tile }
+        var way = push(pl.cells, style)
+        if (!style.tepid && pl.moves > 2 && way.v >= W.paint) { var mark = wish(g, p); if (mark !== pl.heat) return { type: 'P_WARM', mark: mark } }
+        return { type: 'P_SLIDE', dir: way.dir }
     }
 
-    window.petriBot = { choose: choose, sets: sets }
+    window.petriBot = { choose: choose, sets: sets, weights: W }
 })()

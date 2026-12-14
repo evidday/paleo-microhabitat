@@ -2,9 +2,9 @@
 ;(function() {
     'use strict'
     var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH_R = 4.35, FIELD_R = 7.35, LEAN = 0.5
-    var INK = '#20262a'
+    var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['синие', 'жёлтые', 'красные']
     var gl = null, canvas, labels, ctx, game = null, viewer = 0, cache = {}, kit = {}, now = 0, before = 0
-    var dishes = [{}, {}], ghosts = [], fx = [], seen = 0, seenStart = null
+    var dishes = [{}, {}], hatch = [{}, {}], ghosts = [], fx = [], seen = 0, seenStart = null
     var layout = null, chosen = [], targets = [], shake = -9999, cue = null, carry = null, ready = [], pools = {}, tick = 0, waiting = null
     var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     var SIZE = { 2: 0.78, 4: 0.88, 8: 0.98, 16: 1.04, 32: 1.1, 64: 1.16, 128: 1.22, 256: 1.28 }
@@ -20,11 +20,11 @@
         var rect = canvas.getBoundingClientRect(), w = rect.width || 1, h = rect.height || 1, wide = w / h > 1.12
         var top = wide ? 14 : 58, bottom = 14, sin = Math.sin(gl.camera.pitch), box
         if (wide) {
-            layout = { wide: true, mine: { x: -9.1, z: -2, k: 0.84 }, field: { x: 2.2, z: 0 }, other: { x: 10, z: -5.9, k: 0.28 }, roll: { x: -9.1, z: 4.3 }, heat: { x: -4.5, z: 6.4 } }
+            layout = { wide: true, mine: { x: -8.9, z: -1.1, k: 0.9 }, field: { x: 2.2, z: 0 }, other: { x: 10.1, z: -5.9, k: 0.3 }, own: { x: -8.9, z: 5.2 }, shared: { x: 9.2, z: 6.5 } }
             box = { w: 24.9, h: FIELD_R * 2 * sin + 1, cx: -0.85, cz: -0.1 }
         } else {
-            layout = { wide: false, mine: { x: 0, z: 14.4, k: 1.42 }, field: { x: 0, z: 0 }, other: { x: 6.3, z: -6.9, k: 0.31 }, roll: { x: 0, z: 23.9 }, heat: { x: 5.3, z: 8.3 } }
-            box = { w: 15.8, h: 37 * sin, cx: 0, cz: 10.6 }
+            layout = { wide: false, mine: { x: 0, z: 18, k: 1.42 }, field: { x: 0, z: 0 }, other: { x: 6.3, z: -6.9, k: 0.31 }, own: { x: 0, z: 26.4 }, shared: { x: 0, z: 9.6 } }
+            box = { w: 15.8, h: 36 * sin, cx: 0, cz: 9.9 }
         }
         var px = Math.min(w / box.w, (h - top - bottom) / box.h)
         gl.camera.zoom = w / px / 2
@@ -49,8 +49,7 @@
             spots.forEach(function(s) { var d = (s.uv[0] - x) * (s.uv[0] - x) + (s.uv[1] - y) * (s.uv[1] - y); if (d < bd) { bd = d; best = s } })
             var far = Math.sqrt(bd) * 2 * FIELD_R / C.hex, p = best.p
             if (far > (p && p.small ? 0.72 : 1) || !p) return [0.95, 0.95, 0.95, 0, 0.03]
-            var k = p.b ? Math.min(1, far) : 0, c = p.b || p.c
-            return [p.c[0] + (c[0] - p.c[0]) * k, p.c[1] + (c[1] - p.c[1]) * k, p.c[2] + (c[2] - p.c[2]) * k, p.a, 0.05 * (1.15 - far * 0.7)]
+            return [p.c[0], p.c[1], p.c[2], p.a, 0.05 * (1.15 - far * 0.7)]
         })
     }
     function feedDish(p) {
@@ -97,19 +96,18 @@
             fx.push({ kind: 'dot', zone: zone, at: at, t: now, life: 520 + noise(i) * 350, vx: Math.cos(a) * v, vz: Math.sin(a) * v, up: 1.2 + noise(i * 5) * 1.4, colour: colour, size: 0.07 + noise(i * 9) * 0.08 })
         }
     }
-    function say(zone, at, text, colour, delay) { fx.push({ kind: 'text', zone: zone, at: at, t: now + (delay || 0), life: 1150, text: text, colour: colour || INK }) }
-    function tint(owner, mask) { return owner === 2 ? [0.12, 0.12, 0.14] : M.stops(owner, mask)[0] }
+    function tint(owner, mask) { return owner === 2 ? MOLD : M.stops(owner, mask)[0] }
 
     var queue = []
     function later(ms, fn) { queue.push({ t: now + ms, fn: fn }) }
 
     // Mothers are never silent. One phrase at a time each; `turn` walks through the list, so nothing repeats in a row.
     var LINES = {
-        hungry: ['Я голодная!', 'Где мои питательные вещества?', 'Корми меня!'],
-        eat: ['Ням!', 'Ещё!', 'Расту!', 'М-м-м…', 'Мало!'],
+        hungry: ['Хочу восемь клеток!', 'Тесно! Расширяемся!', 'За агар!'],
+        eat: ['Ням!', 'Моё!', 'Расту!', 'М-м-м…', 'Ещё клетку!'],
         exact: ['Ровно! Обожаю!', 'Как в аптеке!', 'Пять с плюсом!', 'Вот это счёт!'],
-        spare: ['Ик! Лишнее', 'Можно было меньше', 'Уф…'],
-        hurt: ['Эй! Моё!', 'Верни колонию!', 'Ах так?!'],
+        fight: ['Брысь!', 'Подвинься!', 'Тут теперь я!'],
+        hurt: ['Эй! Моё!', 'Верни клетку!', 'Ах так?!'],
         hot: ['Уф, жарища!', 'Кто включил печку?'],
         cold: ['Бр-р-р!', 'Закройте холодильник!'],
         mold: ['Фу, протухло!', 'Чем воняет?', 'Ой, плесень!'],
@@ -124,26 +122,14 @@
         fx.push({ kind: 'talk', who: p, zone: 'hex', at: [home.x, home.z], t: now + (delay || 0), life: 2100, text: LINES[key][said++ % LINES[key].length] })
     }
 
-    // Nutrients go home. Green drops feed the mother, golden spores roll to the dish.
-    var FLIGHT = 1000, owed = [null, null], fed = [0, 0]
-    function paid(e) {
-        var t = game.tiles[e.tile], home = game.tiles[game.bases[e.owner]], own = group(e.owner), rolls = e.what === 'rolls'
-        T.glow(e.tile, now)
-        T.carryHome(e.unit, t, { kind: e.what, id: e.meal }, function() { return rolls ? { x: own.x, z: own.z - DISH_R * own.k } : hexAt(home.x, home.z) }, now)
-        fx.push({ kind: 'text', zone: 'hex', at: [t.x, t.z], t: now, life: 1700, text: e.exact ? 'РОВНО! ×' + C.exact : '+' + e.amount, colour: e.exact ? '#0f6b39' : INK, big: true })
-        if (e.salad) fx.push({ kind: 'text', zone: 'hex', at: [t.x, t.z - 1], t: now + 350, life: 1500, text: 'ТРИ ЦВЕТА! +' + C.salad + ' ролл', colour: '#8a2f9e', big: true })
-        petriSound.play(rolls ? 'coin' : 'munch', e.id)
-        if (rolls) { owed[e.owner] = { n: e.amount, t: now }; return }
-        later(reduced ? 0 : FLIGHT - 80, function() {
-            fx.push({ kind: 'text', zone: 'hex', at: [home.x, home.z], t: now, life: 1500, text: '+' + e.amount, colour: '#0f6b39', big: true })
-            burst('hex', [home.x, home.z], T.LAND[e.owner], 16, 1.8)
-            T.pop(home.unit.id, now)
-            talk(e.owner, e.exact ? 'exact' : e.spare ? 'spare' : 'eat', 200, true)
-            if (++fed[e.owner] % 3 === 0 || e.spare > 5) petriSound.play('burp', e.id)
-        })
+    // The first fight of a turn goes to the arena, the rest are settled on the spot.
+    var turnId = 0, staged = 0, shownFight = 0
+    function onStage(e) {
+        if (e.what !== 'attack' || staged === turnId) return false
+        staged = turnId
+        shownFight = e.id
+        return true
     }
-
-    var drops = 0
     function play(e) {
         var t = e.tile !== undefined ? game.tiles[e.tile] : null
         if (e.kind === 'slide') {
@@ -155,49 +141,56 @@
                 if (m.eaten) delete map[m.id]
             })
             e.merges.forEach(function(m) {
-                var s = map[m.id]
+                var s = map[m.id], at = [m.cell % N, Math.floor(m.cell / N)], colour = M.stops(e.owner, m.c)[0]
                 if (s) { s.pop = now + 90; s.flash = now + 90 }
-                burst('dish' + e.owner, [m.cell % N, Math.floor(m.cell / N)], m.c ? M.stops(e.owner, m.c)[0] : [0.7, 0.72, 0.71], m.hybrid ? 26 : m.v >= 16 ? 10 : 5, m.hybrid ? 2.6 : 1.3)
-                if (m.c) spill('dish' + e.owner, [m.cell % N, Math.floor(m.cell / N)], M.stops(e.owner, m.c)[0], 0.9, m.hybrid ? 0.13 : 0.07, m.hybrid ? 2.2 : 0.8)
-                if (m.hybrid) say('dish' + e.owner, [m.cell % N, Math.floor(m.cell / N)], petriDish.name(m.c), INK, 80)
+                burst('dish' + e.owner, at, colour, m.v >= 16 ? 12 : 6, 1.4)
+                spill('dish' + e.owner, at, colour, 0.9, 0.08, 1)
+            })
+            // Spores: newborns fly out of the mushroom that has just fused; the first one grows by itself.
+            e.born.slice(C.sprouts).forEach(function(cell, i) { var m = e.merges[Math.floor(i / C.spores)]; if (m) hatch[e.owner][cell] = { col: m.cell % N, row: Math.floor(m.cell / N) } })
+            if (e.owner === viewer) petriSound.play(e.merges.length ? 'plop' : 'flail', e.id)
+        }
+        if (e.kind === 'turn') {
+            turnId = e.id
+            if (e.round === 1) talk(e.owner, 'hungry', 1500)
+            if (e.round > 1 && e.owner === 0) fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now + 900, life: 1700, text: e.round === C.maxRounds ? 'Последний раунд!' : 'Раунд ' + e.round + ' из ' + C.maxRounds, colour: INK, big: true })
+            // A new match: nutrients rain on the dish.
+            if (e.round === 1 && e.owner === 0) game.tiles.filter(function(x) { return x.food }).forEach(function(x, i) {
+                var delay = 150 + i * 70
+                T.fall(x.food.id, now + delay)
+                later(delay + 330, function() { burst('hex', [x.x, x.z], M.rgb(C.broth), 5, 1); petriSound.play('plop', i) })
             })
         }
-        if (e.kind === 'roll') {
-            e.list.forEach(function(x, i) { later(60 + i * 90, function() { burst('dish' + e.owner, [x.cell % N, Math.floor(x.cell / N)], [0.8, 0.82, 0.8], 4, 1) }) })
-            if (e.owner === viewer) petriSound.play('flail', e.id)
-        }
-        if (e.kind === 'pay') paid(e)
-        if (e.kind === 'turn' && e.round === 1) talk(e.owner, 'hungry', 900)
-        if (e.kind === 'drip' && t.food) {
-            var delay = now + 250 + drops++ * 180
-            T.fall(t.food.id, delay)
-            later(delay - now + 330, function() { burst('hex', [t.x, t.z], [0.8, 0.83, 0.84], 6, 1.1); petriSound.play('plop', t.id) })
+        if (e.kind === 'warm') {
+            burst('dish' + e.owner, [1.5, 1.5], M.stops(e.owner, C.strains[e.mark])[0], 22, 3.4)
+            if (e.owner === viewer) petriSound.play('coin', e.id)
         }
         if (e.kind === 'heat') {
-            fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1500, text: C.degrees[e.mark] + ' °C', colour: ['#1c6fd1', INK, '#c7381a'][e.mark], big: true })
-            if (e.owner >= 0) talk(1 - e.owner, e.by > 0 ? 'hot' : 'cold', 300, true)
+            fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1900, text: C.degrees[e.mark] + '°: ' + HUES[e.mark] + ' ×' + C.double, colour: HEAT_INK[e.mark], big: true })
+            petriSound.play('belly', e.id)
+            talk(1 - e.owner, e.mark > e.was ? 'hot' : 'cold', 300, true)
         }
         if (e.kind === 'mold') {
-            e.list.forEach(function(id) { var m = game.tiles[id]; burst('hex', [m.x, m.z], [0.08, 0.08, 0.1], 16, 1.8) })
+            e.list.forEach(function(id) { var m = game.tiles[id]; burst('hex', [m.x, m.z], MOLD, 16, 1.8) })
             var first = game.tiles[e.list[0]]
-            fx.push({ kind: 'text', zone: 'hex', at: [first.x, first.z], t: now, life: 1500, text: said % 2 ? 'ХЕ-ХЕ' : 'ЧАВК!', colour: '#111416', big: true })
+            fx.push({ kind: 'text', zone: 'hex', at: [first.x, first.z], t: now, life: 1500, text: said % 2 ? 'ХЕ-ХЕ' : 'ЧАВК!', colour: '#3d6114', big: true })
             petriSound.play('giggle', e.id)
             talk(viewer, 'mold', 500)
         }
-        if (e.kind === 'plant') {
-            burst('hex', [t.x, t.z], tint(e.owner, t.unit ? t.unit.mask : 0), 10, 1.6)
-            if (e.what === 'put' || e.what === 'add') { if (!reduced) T.launch(e.unit, e.cells.map(function(c) { var at = cellAt(e.owner, c % N, Math.floor(c / N)); at.k = group(e.owner).k; return at }), now) }
-            if (e.what === 'clean') {
-                var home = game.tiles[game.bases[e.owner]]
-                T.glow(t.id, now)
-                T.pop(home.unit.id, now + 200)
-                fx.push({ kind: 'text', zone: 'hex', at: [home.x, home.z], t: now + 200, life: 1500, text: '+' + C.cleanGrow, colour: '#0f6b39', big: true })
-                talk(e.owner, 'clean', 300, true)
-            }
-        }
         if (e.kind === 'death') {
-            burst('hex', [t.x, t.z], e.owner === 2 ? [0.08, 0.08, 0.1] : tint(e.owner, e.mask), 22, 2.4)
+            burst('hex', [t.x, t.z], tint(e.owner, e.mask), 22, 2.4)
+            // The arena has already shown how this one left.
+            if (e.owner < 2 && e.id !== shownFight + 1) { T.kick(e.unit, now); petriSound.play('fly', e.id) }
             if (e.owner < 2) talk(e.owner, 'hurt', 300, true)
+        }
+        if (e.kind === 'plant') {
+            var home = game.tiles[game.bases[e.owner]].unit
+            burst('hex', [t.x, t.z], tint(e.owner, t.unit ? t.unit.items[0].c : 0), 10, 1.6)
+            if (!reduced && e.id !== shownFight + 2) T.launch(e.unit, e.cells.map(function(c) { var at = cellAt(e.owner, c % N, Math.floor(c / N)); at.k = group(e.owner).k; return at }), now)
+            if (e.what !== 'add') { T.glow(t.id, now + 300); T.pop(home.id, now + 400) }
+            if (e.exact) fx.push({ kind: 'text', zone: 'hex', at: [t.x, t.z], t: now + 250, life: 1700, text: 'РОВНО!', colour: INK, big: true })
+            petriSound.play(e.exact ? 'cheer' : 'munch', e.id)
+            talk(e.owner, e.exact ? 'exact' : e.what === 'clean' ? 'clean' : e.what === 'attack' ? 'fight' : 'eat', e.exact ? 1500 : 450)
         }
     }
 
@@ -207,16 +200,17 @@
         game = g
         viewer = who
         if (!g.players) return
+        // A tab in the background has not drawn anything yet, but events already need places.
+        if (!layout) arrange()
         if (seenStart !== g.players || g.eventId < seen) {
-            if (g.eventId < seen || seenStart === null) { T.reset(); dishes = [{}, {}]; ghosts = []; fx = []; seen = 0; owed = [null, null]; fed = [0, 0]; quiet = [0, 0]; queue = [] }
+            if (g.eventId < seen || seenStart === null) { T.reset(); dishes = [{}, {}]; ghosts = []; fx = []; seen = 0; quiet = [0, 0]; queue = []; turnId = staged = shownFight = 0 }
             seenStart = g.players
         }
-        drops = 0
         for (var n = 0; n < g.events.length; n++) {
             var e = g.events[n]
             if (e.id <= seen) continue
             seen = e.id
-            if (e.kind === 'battle') { petriArena.begin(e.list, e.force, now + petriArena.FADE); waiting = { g: g, who: who }; return }
+            if (e.kind === 'battle' && onStage(e)) { petriArena.begin(e.list, e.force, now + petriArena.FADE); waiting = { g: g, who: who }; return }
             play(e)
         }
         g.players.forEach(function(p, i) {
@@ -224,11 +218,12 @@
             p.cells.forEach(function(t, c) {
                 if (!t) return
                 alive[t.id] = true
-                var s = dishes[i][t.id] || (dishes[i][t.id] = { col: c % N, row: Math.floor(c / N), born: now + 110 })
+                var from = hatch[i][c] || { col: c % N, row: Math.floor(c / N) }, s = dishes[i][t.id] || (dishes[i][t.id] = { col: from.col, row: from.row, born: now + (hatch[i][c] ? 60 : 110) })
                 s.tc = c % N; s.tr = Math.floor(c / N); s.v = t.v; s.c = t.c; s.cell = c
             })
             Object.keys(dishes[i]).forEach(function(id) { if (!alive[id]) delete dishes[i][id] })
         })
+        hatch = [{}, {}]
         feedField()
         feedDish(0)
         feedDish(1)
@@ -244,7 +239,7 @@
         c.k = group(p).k
         return c
     }
-    // Pairs that fuse if the dish is pushed right now: the golden bridges.
+    // Pairs that fuse if the dish is pushed right now: bridges in the colour they will take.
     function pairs(p) {
         var cells = game.players[p].cells, out = []
         for (var i = 0; i < N * N; i++) [1, N].forEach(function(step) {
@@ -269,17 +264,14 @@
         }
         if (own && active && canAct()) pairs(p).forEach(function(pair) {
             var a = cellAt(p, pair[0] % N, Math.floor(pair[0] / N)), b = cellAt(p, pair[1] % N, Math.floor(pair[1] / N)), along = a.z === b.z
-            var glow = reduced ? 0.9 : 0.65 + Math.sin(now / 280) * 0.3
-            gl.draw(kit.well, { pos: [(a.x + b.x) / 2, -0.205 * g.k, (a.z + b.z) / 2 + 0.12 * g.k], stretch: along ? [(b.x - a.x) / 2, 1, 0.13 * g.k] : [0.13 * g.k, 1, (b.z - a.z) / 2], mode: 4, mul: [1, 0.72, 0.08], alpha: glow })
+            var glow = reduced ? 0.9 : 0.65 + Math.sin(now / 280) * 0.3, dye = M.stops(p, C.strains[game.players[p].heat])[0]
+            gl.draw(kit.well, { pos: [(a.x + b.x) / 2, -0.205 * g.k, (a.z + b.z) / 2 + 0.12 * g.k], stretch: along ? [(b.x - a.x) / 2, 1, 0.13 * g.k] : [0.13 * g.k, 1, (b.z - a.z) / 2], mode: 4, mul: dye, alpha: glow })
         })
-        // Beads along the rim buy rolls.
-        var left = game.players[p].rolls
-        // Beads that are still in the air are not on the rim yet.
-        if (owed[p] && now < owed[p].t + FLIGHT) left = Math.max(0, left - owed[p].n)
-        left = Math.min(left, 26)
-        for (var i = 0; i < left; i++) {
-            var an = -Math.PI / 2 + (i - (left - 1) / 2) * 0.13
-            gl.draw(kit.ball, { pos: [g.x + Math.cos(an) * (DISH_R + 0.09) * g.k, 0.4 * g.k, g.z + Math.sin(an) * (DISH_R + 0.09) * g.k], scale: 0.18 * g.k, mul: [1, 0.74, 0.16] })
+        // Beads on the near rim are the moves of this turn; the spent ones fade.
+        var left = game.players[p].moves, all = Math.max(C.moves, left)
+        for (var i = 0; i < all; i++) {
+            var an = Math.PI / 2 - (i - (all - 1) / 2) * 0.17, on = i < left
+            gl.draw(kit.ball, { pos: [g.x + Math.cos(an) * (DISH_R + 0.1) * g.k, 0.42 * g.k, g.z + Math.sin(an) * (DISH_R + 0.1) * g.k], scale: (on ? 0.25 : 0.14) * g.k, mul: on ? [0.16, 0.18, 0.2] : [0.78, 0.82, 0.83] })
         }
     }
     // Whatever the player has picked up hangs under the pointer.
@@ -300,15 +292,14 @@
         var picked = p === viewer && chosen.indexOf(s.cell) >= 0
         var hop = picked && !reduced ? Math.abs(Math.sin(now / 210)) * 0.16 : 0
         gl.draw(kit.disc, { pos: [at.x + 0.06, -0.21 * g.k, at.z + 0.08], scale: scale * 0.78, mode: 2, mul: [0.1, 0.12, 0.14], alpha: 0.5 })
-        var mask = s.wet && now < s.wet ? s.was : s.c
-        var o = { pos: [at.x + shiver(game.players[p].heat, s.col * 3 + s.row) * g.k, -0.2 * g.k + hop, at.z], scale: scale * (1 + pop * 0.22), lean: LEAN, flash: flash, stretch: [1 + pop * 0.1, 0.84 - pop * 0.1, 1 + pop * 0.1] }
-        gl.draw(figure(p, mask, s.v), o)
+        var cold = game.players[p].heat || reduced ? 0 : Math.sin(now / 21 + (s.col * 3 + s.row) * 2) * 0.02
+        var o = { pos: [at.x + cold * g.k, -0.2 * g.k + hop, at.z], scale: scale * (1 + pop * 0.22), lean: LEAN, flash: flash, stretch: [1 + pop * 0.1, 0.84 - pop * 0.1, 1 + pop * 0.1] }
+        gl.draw(figure(p, s.c, s.v), o)
     }
     var canAct = function() { return true }
 
-    // Cold makes everybody shiver, and the glass changes its tint.
-    function shiver(mark, i) { return mark || reduced ? 0 : Math.sin(now / 21 + i * 2) * 0.028 }
-    var GLASS = [[0.45, 0.74, 1], [0.72, 0.82, 0.86], [1, 0.62, 0.36]], warmth = { field: 1, 0: 1, 1: 1 }
+    // The glass takes the colour of the temperature.
+    var GLASS = [[0.2, 0.45, 1], [1, 0.8, 0.14], [0.98, 0.24, 0.14]], warmth = { field: 1, 0: 1, 1: 1 }
     function glass(key, mark) {
         warmth[key] += (mark - warmth[key]) * (reduced ? 1 : 0.06)
         var w = warmth[key], a = GLASS[Math.floor(w)], b = GLASS[Math.min(2, Math.floor(w) + 1)], k = w - Math.floor(w)
@@ -322,7 +313,7 @@
             gl.draw(kit.ball, { pos: [at.x + Math.cos(an) * r, 0.05 + q * 1.1 * k, at.z + Math.sin(an) * r], scale: 0.15 * k * Math.sin(q * Math.PI), mode: 4, mul: [1, 1, 1], alpha: 0.75 })
         }
     }
-    function scene() { return { shiver: shiver, game: game, viewer: viewer, now: now, hexAt: hexAt, targets: targets, ready: ready, act: canAct(), field: layout.field, radius: FIELD_R, open: function(t) { return petriRules.open(game, viewer, t) } } }
+    function scene() { return { game: game, viewer: viewer, now: now, hexAt: hexAt, targets: targets, ready: ready, act: canAct(), field: layout.field, radius: FIELD_R, open: function(t) { return petriRules.open(game, viewer, t) } } }
     function drawField() {
         var at = layout.field
         gl.draw(kit.disc, { pos: [at.x + 0.4, -0.5, at.z + 0.6], scale: FIELD_R + 1.1, mode: 2, mul: [0.3, 0.36, 0.38], alpha: 0.42 })
@@ -380,12 +371,9 @@
         if (!chosen.length || !canAct()) return
         var list = chosen.map(function(c) { return game.players[viewer].cells[c] }).filter(Boolean), g = layout.mine
         if (!list.length) return
-        var at = gl.project([g.x, 0, g.z - (DISH_R + 0.15) * g.k]), sum = petriRules.total(list), text = petriAdvice.spell(list) + (list.length > 1 ? ' = ' + sum : '')
-        var px = Math.max(21, 0.62 * gl.unit()), x = at.x
-        ctx.font = '400 ' + px + 'px Russo, sans-serif'
-        // On a phone the shared thermostat stands right there.
-        if (!layout.wide) x = Math.min(x, gl.project([layout.heat.x, 0, layout.heat.z]).x - 72 - ctx.measureText(text).width / 2 - px * 0.4)
-        pill(text, x, Math.max(24, at.y), px, '#ffbd29', INK)
+        var at = gl.project([g.x, 0, g.z - (DISH_R + 0.15) * g.k]), sum = petriRules.total(list, game.heat), spell = petriAdvice.spell(list, game.heat), text = spell + (spell === String(sum) ? '' : ' = ' + sum)
+        var px = Math.max(21, 0.62 * gl.unit())
+        pill(text, at.x, Math.max(24, at.y), px, INK, '#fff')
     }
     function drawLabels() {
         var ratio = canvas.width / (canvas.getBoundingClientRect().width || 1), unit = gl.unit()
@@ -544,7 +532,7 @@
         pairs: function() { return pairs(viewer) },
         setCanAct: function(fn) { canAct = fn },
         point: function(zone, id) {
-            if (zone === 'roll' || zone === 'heat') { var w = gl.project([layout[zone].x, 0, layout[zone].z]), b = canvas.getBoundingClientRect(); return { x: w.x + b.left, y: w.y + b.top } }
+            if (zone === 'own' || zone === 'shared') { var w = gl.project([layout[zone].x, 0, layout[zone].z]), b = canvas.getBoundingClientRect(); return { x: w.x + b.left, y: w.y + b.top } }
             var at = zone === 'dish' ? cellAt(viewer, id % N, Math.floor(id / N)) : hexAt(game.tiles[id].x, game.tiles[id].z), q = gl.project([at.x, 0.2, at.z]), r = canvas.getBoundingClientRect()
             return { x: q.x + r.left, y: q.y + r.top }
         },
