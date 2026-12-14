@@ -6,8 +6,8 @@
     // Where the mushrooms of one cell stand: alone, two, three.
     var SPOTS = [[[0, 0.05]], [[-0.43, 0.05], [0.43, 0.05]], [[-0.55, 0.22], [0.55, 0.22], [0, -0.2]]]
     var GROW = [1.16, 0.92, 0.8]
-    // Sides are light and dark, like in chess. Colours are left to temperature.
-    var SIDE = [[1, 1, 1], [0.2, 0.22, 0.25]], FILL = ['#ffffff', '#2d3338'], TEXT = [INK, '#ffffff'], GREEN = '#4d7a1c'
+    // Mine is white, theirs is violet: neither is a temperature or mold.
+    var SIDE = [[1, 1, 1], [0.46, 0.3, 0.72]], FILL = ['#ffffff', '#5a3590'], TEXT = [INK, '#ffffff'], GREEN = '#4d7a1c'
 
     function init(env) { gl = env.gl; kit = env.kit; figure = env.figure; size = env.size; reduced = env.reduced }
     function reset() { units = {}; meals = {}; rot = {}; kicked = []; pulse = {} }
@@ -118,26 +118,25 @@
             var k = (v.now - s.t) / KICK, a = v.hexAt(s.x, s.z), dx = a.x - v.field.x, dz = a.z - v.field.z, far = Math.hypot(dx, dz) || 1
             if (k < 0) return
             s.u.items.forEach(function(m, i) {
-                var go = k * (v.radius + 3)
+                var go = k * 10
                 gl.draw(figure(s.u.owner, m.c, m.v, 'ouch'), { pos: [a.x + (far > 1 ? dx / far : 1) * go + (i - 1) * 0.5, 0.2 + Math.sin(k * Math.PI) * 3, a.z + (far > 1 ? dz / far : 0) * go], scale: size(m.v) * (1 - k * 0.4), lean: 0.4, roll: reduced ? 0 : k * 13 })
             })
         })
     }
-    // Seventeen beads on the far rim: mine run from the left, theirs from the right. The big one ends the match.
-    // Eight beads on the near rim belong to mold.
+    // Beads on the far rim: mine run from the left, theirs from the right. The big one in the middle ends the match.
+    // The near rim belongs to mold.
     function drawMeter(v) {
-        var r = v.radius + 0.1, at = v.field, me = R.land(v.game, v.viewer), foe = R.land(v.game, 1 - v.viewer), n = R.moldy(v.game), all = C.goal * 2 - 1, i
+        var at = v.field, far = -(v.size[1] + 0.1), me = R.land(v.game, v.viewer), foe = R.land(v.game, 1 - v.viewer), n = R.moldy(v.game), all = C.goal * 2 - 1, i
         // `front` moves a bead towards the camera, so a light one keeps an even dark outline.
-        function bead(a, scale, colour, up, front) { gl.draw(kit.ball, { pos: [at.x + Math.cos(a) * r, 0.42 + (up || 0) + (front || 0) * Math.sin(gl.camera.pitch), at.z + Math.sin(a) * r + (front || 0) * Math.cos(gl.camera.pitch)], scale: scale, mul: colour }) }
+        function bead(x, z, scale, colour, up, front) { gl.draw(kit.ball, { pos: [at.x + x, 0.42 + (up || 0) + (front || 0) * Math.sin(gl.camera.pitch), at.z + z + (front || 0) * Math.cos(gl.camera.pitch)], scale: scale, mul: colour }) }
         function jump(count, i) { return count >= C.goal - 2 && !reduced ? Math.abs(Math.sin(v.now / 200 + i)) * 0.15 : 0 }
         for (i = 0; i < all; i++) {
-            var mine = i < me, theirs = all - 1 - i < foe, a = -Math.PI / 2 + (i - (all - 1) / 2) * 0.085, end = i === C.goal - 1
-            if (mine || theirs) bead(a, 0.3, [0.08, 0.09, 0.1], mine ? jump(me, i) : jump(foe, i))
-            bead(a, mine || theirs ? 0.25 : end ? 0.22 : 0.13, mine ? SIDE[v.viewer] : theirs ? SIDE[1 - v.viewer] : end ? [0.45, 0.5, 0.52] : [0.8, 0.84, 0.85], mine ? jump(me, i) : theirs ? jump(foe, i) : 0, mine || theirs ? 0.4 : 0)
+            var mine = i < me, theirs = all - 1 - i < foe, x = (i - (all - 1) / 2) * 0.72, end = i === C.goal - 1, up = mine ? jump(me, i) : theirs ? jump(foe, i) : 0
+            if (mine || theirs) bead(x, far, 0.31, [0.08, 0.09, 0.1], up)
+            bead(x, far, mine || theirs ? 0.26 : end ? 0.24 : 0.14, mine ? SIDE[v.viewer] : theirs ? SIDE[1 - v.viewer] : end ? [0.45, 0.5, 0.52] : [0.8, 0.84, 0.85], up, mine || theirs ? 0.4 : 0)
         }
-        for (i = 0; i < C.moldLimit; i++) bead((116 + i * 6.2) * Math.PI / 180, i < n ? 0.24 : 0.13, i < n ? [0.36, 0.54, 0.12] : [0.8, 0.84, 0.85], i < n ? jump(n, i) : 0)
-        var e = (116 + C.moldLimit * 6.2 + 3) * Math.PI / 180
-        gl.draw(kit.mold, { pos: [at.x + Math.cos(e) * r, 0.25, at.z + Math.sin(e) * r], scale: 0.48, lean: 0.4 })
+        for (i = 0; i < C.moldLimit; i++) bead(-2.4 + i * 0.72, -far, i < n ? 0.25 : 0.14, i < n ? [0.36, 0.54, 0.12] : [0.8, 0.84, 0.85], i < n ? jump(n, i) : 0)
+        gl.draw(kit.mold, { pos: [at.x - 3.25, 0.25, at.z - far], scale: 0.45, lean: 0.4 })
     }
 
     function draw(v) {

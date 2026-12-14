@@ -4,7 +4,7 @@
     var C = petriConfig, Geometry = lowPolyGL.Geometry
     var GREY = [[0.4, 0.43, 0.45], [0.64, 0.67, 0.68]]
     var AGAR = [[0.86, 0.87, 0.86], [0.92, 0.925, 0.915]]
-    var MOLD = [[0.26, 0.4, 0.09], [0.42, 0.56, 0.2]], SKIN = [[1, 0.96, 0.88], [0.37, 0.38, 0.44]]   // light bodies against dark ones
+    var MOLD = [[0.26, 0.4, 0.09], [0.42, 0.56, 0.2]], SKIN = [[1, 0.96, 0.88], [0.72, 0.62, 0.9]]   // cream bodies against lilac ones
 
     function rgb(hex) { return lowPolyGL.rgb(hex) }
     function mix(a, b, k) { return a.map(function(v, i) { return v + (b[i] - v) * k }) }
@@ -175,11 +175,7 @@
     }
 
     function mother(side) {
-        var geo = new Geometry(), a = side ? [0.12, 0.13, 0.16] : [0.99, 0.99, 0.98], b = side ? [0.34, 0.36, 0.42] : [0.78, 0.81, 0.83], skin = SKIN[side], dot = side ? [0.95, 0.96, 0.96] : [0.16, 0.18, 0.2]
-        for (var r = 0; r < 9; r++) {
-            var an = r / 9 * Math.PI * 2
-            geo.branch([Math.cos(an) * 0.2, 0.1, Math.sin(an) * 0.2], [Math.cos(an) * 0.82, 0.02, Math.sin(an) * 0.82], 0.05, mix(skin, b, 0.4))
-        }
+        var geo = new Geometry(), a = side ? [0.5, 0.3, 0.78] : [0.99, 0.99, 0.98], b = side ? [0.34, 0.18, 0.58] : [0.78, 0.81, 0.83], skin = side ? [0.95, 0.91, 1] : SKIN[0], dot = side ? [1, 1, 1] : [0.16, 0.18, 0.2]
         ;[[-0.46, 0.1, 0.55], [0.46, 0.16, 0.62], [0, 0, 1.05]].forEach(function(m) {
             var s = m[2], at = [m[0], 0, m[1]]
             lathe(geo, [[0.02, 0], [0.34 * s, 0], [0.26 * s, 0.4 * s], [0.22 * s, 0.75 * s]], function(k) { return mix(mix(skin, b, 0.4), skin, k) }, at, 18)
@@ -189,6 +185,8 @@
         ;[-1, 1].forEach(function(s) {
             ball(geo, s * 0.13, 0.44, 0.25, 0.11, 0.13, 0.08, [1, 1, 1], 7)
             ball(geo, s * 0.11, 0.43, 0.32, 0.05, 0.065, 0.03, [0.13, 0.12, 0.16], 6)
+            // The rival is a doctor: round glasses.
+            if (side) for (var g = 0; g < 12; g++) { var u = g / 12 * Math.PI * 2, w = (g + 1) / 12 * Math.PI * 2; geo.branch([s * 0.15 + Math.cos(u) * 0.15, 0.44 + Math.sin(u) * 0.15, 0.36], [s * 0.15 + Math.cos(w) * 0.15, 0.44 + Math.sin(w) * 0.15, 0.36], 0.024, [0.1, 0.09, 0.14]) }
         })
         return geo
     }
@@ -228,10 +226,27 @@
         return geo
     }
 
-    function dish(radius) {
-        var glass = new Geometry(), agar = new Geometry()
-        lathe(glass, [[radius + 0.02, -0.3], [radius + 0.14, -0.3], [radius + 0.16, 0.3], [radius + 0.1, 0.36], [radius + 0.03, 0.3], [radius + 0.02, -0.24]], function() { return [1, 1, 1] }, null, 96)
-        lathe(agar, [[radius, -0.34], [radius, -0.24], [0.001, -0.24]], function() { return [0.85, 0.86, 0.85] }, null, 96)
+    // A square Petri dish with round corners: half sizes along x and z.
+    function tray(hx, hz) {
+        var glass = new Geometry(), agar = new Geometry(), n = 96, P = 7
+        // A point of the outline moved outwards by `out`, and its normal.
+        function at(i, out, y) {
+            var a = i / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), x = Math.sign(c) * Math.pow(Math.abs(c), 2 / P), z = Math.sign(s) * Math.pow(Math.abs(s), 2 / P)
+            var nx = Math.sign(x) * Math.pow(Math.abs(x), P - 1) / hx, nz = Math.sign(z) * Math.pow(Math.abs(z), P - 1) / hz, len = Math.hypot(nx, nz) || 1
+            return { p: [x * hx + nx / len * out, y, z * hz + nz / len * out], n: [nx / len, 0, nz / len] }
+        }
+        function wall(geo, profile, c) {
+            for (var r = 0; r < profile.length - 1; r++) {
+                var a = profile[r], b = profile[r + 1], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1
+                for (var i = 0; i < n; i++) [[i, a], [i, b], [i + 1, b], [i, a], [i + 1, b], [i + 1, a]].forEach(function(v) {
+                    var q = at(v[0], v[1][0], v[1][1])
+                    push(geo, q.p, [q.n[0] * dy / len, -dx / len, q.n[2] * dy / len], c)
+                })
+            }
+        }
+        wall(glass, [[0.02, -0.3], [0.14, -0.3], [0.16, 0.3], [0.1, 0.36], [0.03, 0.3], [0.02, -0.24]], [1, 1, 1])
+        wall(agar, [[0, -0.34], [0, -0.24]], [0.85, 0.86, 0.85])
+        for (var i = 0; i < n; i++) [at(i, 0, -0.24).p, at(i + 1, 0, -0.24).p, [0, -0.24, 0]].forEach(function(p) { push(agar, p, [0, 1, 0], [0.85, 0.86, 0.85]) })
         return { glass: glass, agar: agar }
     }
 
@@ -276,7 +291,7 @@
     }
 
     window.petriModels = {
-        mushroom: mushroom, mother: mother, mold: mold, hex: hex, drop: drop, dish: dish, disc: disc, ring: ring,
+        mushroom: mushroom, mother: mother, mold: mold, hex: hex, drop: drop, tray: tray, disc: disc, ring: ring,
         sphere: sphere, plus: plus, beaker: beaker, well: well, tileTint: tileTint, stops: stops, AGAR: AGAR, rgb: rgb
     }
 })()

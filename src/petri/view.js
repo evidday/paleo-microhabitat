@@ -1,10 +1,10 @@
 // Draws the laboratory. Reads state and events, never changes the game.
 ;(function() {
     'use strict'
-    var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH_R = 4.35, FIELD_R = 7.35, LEAN = 0.5
+    var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH = [3.15, 3.85], FIELD = [4.6, 6.85], LEAN = 0.5
     var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['синие', 'жёлтые', 'красные']
     var gl = null, canvas, labels, ctx, game = null, viewer = 0, cache = {}, kit = {}, now = 0, before = 0
-    var dishes = [{}, {}], hatch = [{}, {}], sick = [[], []], ghosts = [], fx = [], seen = 0, seenStart = null
+    var dishes = [{}, {}], sick = [[], []], ghosts = [], fx = [], seen = 0, seenStart = null
     var layout = null, chosen = [], targets = [], shake = -9999, cue = null, carry = null, ready = [], pools = {}, tick = 0, waiting = null
     var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     var SIZE = { 2: 0.78, 4: 0.88, 8: 0.98, 16: 1.04, 32: 1.1, 64: 1.16, 128: 1.22, 256: 1.28 }
@@ -18,13 +18,14 @@
     // ---------- layout ----------
     function arrange() {
         var rect = canvas.getBoundingClientRect(), w = rect.width || 1, h = rect.height || 1, wide = w / h > 1.12
-        var top = wide ? 14 : 58, bottom = 14, sin = Math.sin(gl.camera.pitch), box
+        var top = wide ? 46 : 66, bottom = 14, sin = Math.sin(gl.camera.pitch), box
         if (wide) {
-            layout = { wide: true, mine: { x: -8.9, z: -1.1, k: 0.9 }, field: { x: 2.2, z: 0 }, other: { x: 10.1, z: -5.9, k: 0.3 }, own: { x: -8.9, z: 5.2 }, shared: { x: 9.2, z: 6.5 } }
-            box = { w: 24.9, h: FIELD_R * 2 * sin + 1, cx: -0.85, cz: -0.1 }
+            layout = { wide: true, mine: { x: -6.5, z: -0.9, k: 1.15 }, field: { x: 2.6, z: 0 }, other: { x: 9, z: -5.2, k: 0.36 }, own: { x: -6.5, z: 5 }, shared: { x: 9.1, z: 6 } }
+            box = { w: 21.8, h: FIELD[1] * 2 * sin + 1, cx: 0.3, cz: -0.1 }
         } else {
-            layout = { wide: false, mine: { x: 0, z: 18, k: 1.42 }, field: { x: 0, z: 0 }, other: { x: 6.3, z: -6.9, k: 0.31 }, own: { x: 0, z: 26.4 }, shared: { x: 0, z: 9.6 } }
-            box = { w: 15.8, h: 36 * sin, cx: 0, cz: 9.9 }
+            // A phone: the shared dish takes the whole width, my own one stands right under the thumb.
+            layout = { wide: false, mine: { x: 0, z: 13.7, k: 1.15 }, field: { x: 0, z: 0 }, other: { x: 4.75, z: 10.6, k: 0.2 }, own: { x: 0, z: 19.9 }, shared: { x: 0, z: 8.1 } }
+            box = { w: 9.9, h: 28.6 * sin, cx: 0, cz: 6.9 }
         }
         var px = Math.min(w / box.w, (h - top - bottom) / box.h)
         gl.camera.zoom = w / px / 2
@@ -40,14 +41,14 @@
 
     // ---------- liquid ----------
     // The solver works in field coordinates of the first player; meshes rotate it into view.
-    function fieldUv(x, z) { return [x / FIELD_R * 0.5 + 0.5, z / FIELD_R * 0.5 + 0.5] }
-    function cellUv(col, row) { return [(col - (N - 1) / 2) * CELL / DISH_R * 0.5 + 0.5, ((row - (N - 1) / 2) * ROW + 0.12) / DISH_R * 0.5 + 0.5] }
+    function fieldUv(x, z) { return [x / FIELD[0] * 0.5 + 0.5, z / FIELD[1] * 0.5 + 0.5] }
+    function cellUv(col, row) { return [(col - (N - 1) / 2) * CELL / DISH[0] * 0.5 + 0.5, ((row - (N - 1) / 2) * ROW + 0.12) / DISH[1] * 0.5 + 0.5] }
     function feedField() {
         var spots = game.tiles.map(function(t) { return { uv: fieldUv(t.x, t.z), p: T.paint(t) } })
         pools.field.sim.target(function(x, y) {
-            var best = null, bd = 9
-            spots.forEach(function(s) { var d = (s.uv[0] - x) * (s.uv[0] - x) + (s.uv[1] - y) * (s.uv[1] - y); if (d < bd) { bd = d; best = s } })
-            var far = Math.sqrt(bd) * 2 * FIELD_R / C.hex, p = best.p
+            var best = null, bd = 999
+            spots.forEach(function(s) { var dx = (s.uv[0] - x) * 2 * FIELD[0], dy = (s.uv[1] - y) * 2 * FIELD[1], d = dx * dx + dy * dy; if (d < bd) { bd = d; best = s } })
+            var far = Math.sqrt(bd) / C.hex, p = best.p
             if (far > (p && p.small ? 0.72 : 1) || !p) return [0.95, 0.95, 0.95, 0, 0.03]
             return [p.c[0], p.c[1], p.c[2], p.a, 0.05 * (1.15 - far * 0.7)]
         })
@@ -77,7 +78,7 @@
         return cache[key] || (cache[key] = gl.mesh(M.mushroom(side, mask, rank(value), mood)))
     }
     function build() {
-        var big = M.dish(FIELD_R), small = M.dish(DISH_R)
+        var big = M.tray(FIELD[0], FIELD[1]), small = M.tray(DISH[0], DISH[1])
         ;[['field', 112], ['dish0', 64], ['dish1', 64]].forEach(function(x) { pools[x[0]] = { sim: petriFluid.create(x[1]), tex: gl.texture() } })
         kit = {
             well: gl.mesh(M.well(0)), frame: gl.mesh(M.well(0.93)), hex: gl.mesh(M.hex(1)), hexRim: gl.mesh(M.ring(0.95, 1, 6)), hexBold: gl.mesh(M.ring(0.88, 1, 6)), disc: gl.mesh(M.disc()), ball: gl.mesh(M.sphere()), plus: gl.mesh(M.plus()), 
@@ -103,7 +104,7 @@
 
     // Mothers are never silent. One phrase at a time each; `turn` walks through the list, so nothing repeats in a row.
     var LINES = {
-        hungry: ['Хочу восемь клеток!', 'Тесно! Расширяемся!', 'За агар!'],
+        hungry: ['Хочу шесть клеток!', 'Тесно! Расширяемся!', 'За агар!'],
         eat: ['Ням!', 'Моё!', 'Расту!', 'М-м-м…', 'Ещё клетку!'],
         exact: ['Ровно! Обожаю!', 'Как в аптеке!', 'Пять с плюсом!', 'Вот это счёт!'],
         fight: ['Брысь!', 'Подвинься!', 'Тут теперь я!'],
@@ -147,8 +148,6 @@
                 burst('dish' + e.owner, at, colour, m.v >= 16 ? 12 : 6, 1.4)
                 spill('dish' + e.owner, at, colour, 0.9, 0.08, 1)
             })
-            // Spores: newborns fly out of the mushroom that has just fused; the first one grows by itself.
-            e.born.slice(C.grow[e.mark][0]).forEach(function(cell, i) { var m = e.merges[Math.floor(i / C.grow[e.mark][1])]; if (m) hatch[e.owner][cell] = { col: m.cell % N, row: Math.floor(m.cell / N) } })
             if (e.owner === viewer) petriSound.play(e.merges.length ? 'plop' : 'flail', e.id)
         }
         if (e.kind === 'turn') {
@@ -230,12 +229,11 @@
             p.cells.forEach(function(t, c) {
                 if (!t) return
                 alive[t.id] = true
-                var from = hatch[i][c] || { col: c % N, row: Math.floor(c / N) }, s = dishes[i][t.id] || (dishes[i][t.id] = { col: from.col, row: from.row, born: now + (hatch[i][c] ? 60 : 110) })
+                var s = dishes[i][t.id] || (dishes[i][t.id] = { col: c % N, row: Math.floor(c / N), born: now + 140 })
                 s.tc = c % N; s.tr = Math.floor(c / N); s.v = t.v; s.c = t.c; s.cell = c
             })
             Object.keys(dishes[i]).forEach(function(id) { if (!alive[id]) delete dishes[i][id] })
         })
-        hatch = [{}, {}]
         sick = g.players.map(function(p, i) { return i === g.active && g.phase === 'play' ? petriRules.spoiling(p) : [] })
         feedField()
         feedDish(0)
@@ -252,39 +250,21 @@
         c.k = group(p).k
         return c
     }
-    // Pairs that fuse if the dish is pushed right now: bridges in the colour they will take.
-    function pairs(p) {
-        var cells = game.players[p].cells, out = []
-        for (var i = 0; i < N * N; i++) [1, N].forEach(function(step) {
-            if (!cells[i] || step === 1 && i % N === N - 1) return
-            for (var j = i + step; j < N * N && (step === N || Math.floor(j / N) === Math.floor(i / N)); j += step) {
-                if (!cells[j]) continue
-                if (petriDish.canMerge(cells[i], cells[j])) out.push([i, j])
-                break
-            }
-        })
-        return out
-    }
     function drawDish(p) {
-        var g = group(p), pos = [g.x, 0, g.z], active = game.active === p && game.phase === 'play', own = p === viewer
-        gl.draw(kit.disc, { pos: [g.x + 0.2, -0.36 * g.k, g.z + 0.35], scale: (DISH_R + 0.9) * g.k, mode: 2, mul: [0.3, 0.36, 0.38], alpha: 0.4 })
+        var g = group(p), pos = [g.x, 0, g.z], own = p === viewer
+        gl.draw(kit.disc, { pos: [g.x + 0.2, -0.36 * g.k, g.z + 0.35], stretch: [(DISH[0] + 1.1) * g.k, 1, (DISH[1] + 1.1) * g.k], mode: 2, mul: [0.3, 0.36, 0.38], alpha: 0.4 })
         gl.draw(kit.dishAgar, { pos: pos, scale: g.k })
-        gl.draw(kit.disc, { pos: [g.x, -0.23 * g.k, g.z], scale: 1, stretch: [DISH_R * g.k, 1, DISH_R * g.k], mode: 5, tex: pools['dish' + p].tex, radius: 1 })
+        gl.draw(kit.well, { pos: [g.x, -0.23 * g.k, g.z], scale: 1, stretch: [DISH[0] * g.k, 1, DISH[1] * g.k], mode: 5, tex: pools['dish' + p].tex, radius: 1 })
         for (var c = 0; c < N * N; c++) {
             var at = cellAt(p, c % N, Math.floor(c / N)), shape = [0.63 * g.k, 1, 0.8 * g.k], hot = own && chosen.indexOf(c) >= 0
             gl.draw(kit.well, { pos: [at.x, -0.222 * g.k, at.z], stretch: shape, mode: 4, mul: [0.8, 0.83, 0.84], alpha: hot ? 0.1 : 0.42 })
             gl.draw(kit.frame, { pos: [at.x, -0.215 * g.k, at.z], stretch: shape, mode: 4, mul: hot ? [0.13, 0.15, 0.17] : [0.5, 0.55, 0.57], alpha: hot ? 1 : 0.6 })
         }
-        if (own && active && canAct()) pairs(p).forEach(function(pair) {
-            var a = cellAt(p, pair[0] % N, Math.floor(pair[0] / N)), b = cellAt(p, pair[1] % N, Math.floor(pair[1] / N)), along = a.z === b.z
-            var glow = reduced ? 0.9 : 0.65 + Math.sin(now / 280) * 0.3, dye = M.stops(p, C.strains[game.players[p].heat])[0]
-            gl.draw(kit.well, { pos: [(a.x + b.x) / 2, -0.205 * g.k, (a.z + b.z) / 2 + 0.12 * g.k], stretch: along ? [(b.x - a.x) / 2, 1, 0.13 * g.k] : [0.13 * g.k, 1, (b.z - a.z) / 2], mode: 4, mul: dye, alpha: glow })
-        })
         // Beads on the near rim are the moves of this turn; the spent ones fade.
         var left = game.players[p].moves, all = Math.max(C.moves, left)
         for (var i = 0; i < all; i++) {
-            var an = Math.PI / 2 - (i - (all - 1) / 2) * 0.17, on = i < left
-            gl.draw(kit.ball, { pos: [g.x + Math.cos(an) * (DISH_R + 0.1) * g.k, 0.42 * g.k, g.z + Math.sin(an) * (DISH_R + 0.1) * g.k], scale: (on ? 0.25 : 0.14) * g.k, mul: on ? [0.16, 0.18, 0.2] : [0.78, 0.82, 0.83] })
+            var on = i < left
+            gl.draw(kit.ball, { pos: [g.x + (i - (all - 1) / 2) * 0.62 * g.k, 0.42 * g.k, g.z + (DISH[1] + 0.1) * g.k], scale: (on ? 0.25 : 0.14) * g.k, mul: on ? [0.16, 0.18, 0.2] : [0.78, 0.82, 0.83] })
         }
     }
     // Whatever the player has picked up hangs under the pointer.
@@ -321,30 +301,30 @@
         return a.map(function(x, i) { return x + (b[i] - x) * k })
     }
     // Warm agar bubbles.
-    function simmer(at, radius, k, seed) {
+    function simmer(at, half, k, seed) {
         if (reduced) return
         for (var i = 0; i < 12; i++) {
-            var t = now / 1500 + i / 12 + noise(i + seed), q = t % 1, n = Math.floor(t) * 12 + i + seed, an = noise(n) * 6.28, r = Math.sqrt(noise(n * 1.7)) * radius * 0.92
-            gl.draw(kit.ball, { pos: [at.x + Math.cos(an) * r, 0.05 + q * 1.1 * k, at.z + Math.sin(an) * r], scale: 0.15 * k * Math.sin(q * Math.PI), mode: 4, mul: [1, 1, 1], alpha: 0.75 })
+            var t = now / 1500 + i / 12 + noise(i + seed), q = t % 1, n = Math.floor(t) * 12 + i + seed, x = (noise(n) * 2 - 1) * half[0] * k * 0.9, z = (noise(n * 1.7) * 2 - 1) * half[1] * k * 0.9
+            gl.draw(kit.ball, { pos: [at.x + x, 0.05 + q * 1.1 * k, at.z + z], scale: 0.15 * k * Math.sin(q * Math.PI), mode: 4, mul: [1, 1, 1], alpha: 0.75 })
         }
     }
     // Cold dishes get a little snow.
-    function snow(at, radius, k, seed) {
+    function snow(at, half, k, seed) {
         if (reduced) return
         for (var i = 0; i < 14; i++) {
-            var t = now / 3200 + i / 14 + noise(i + seed), q = t % 1, n = Math.floor(t) * 14 + i + seed, an = noise(n) * 6.28, r = Math.sqrt(noise(n * 1.7)) * radius * 0.9
-            gl.draw(kit.ball, { pos: [at.x + Math.cos(an) * r + Math.sin(now / 500 + i) * 0.15 * k, (1 - q) * 2.6 * k, at.z + Math.sin(an) * r], scale: 0.16 * k * Math.min(1, (1 - q) * 6), mul: [0.72, 0.86, 1] })
+            var t = now / 3200 + i / 14 + noise(i + seed), q = t % 1, n = Math.floor(t) * 14 + i + seed, x = (noise(n) * 2 - 1) * half[0] * k * 0.9, z = (noise(n * 1.7) * 2 - 1) * half[1] * k * 0.9
+            gl.draw(kit.ball, { pos: [at.x + x + Math.sin(now / 500 + i) * 0.15 * k, (1 - q) * 2.6 * k, at.z + z], scale: 0.16 * k * Math.min(1, (1 - q) * 6), mul: [0.72, 0.86, 1] })
         }
     }
-    function scene() { return { game: game, viewer: viewer, now: now, hexAt: hexAt, targets: targets, ready: ready, act: canAct(), field: layout.field, radius: FIELD_R, open: function(t) { return petriRules.open(game, viewer, t) } } }
+    function scene() { return { game: game, viewer: viewer, now: now, hexAt: hexAt, targets: targets, ready: ready, act: canAct(), field: layout.field, size: FIELD, open: function(t) { return petriRules.open(game, viewer, t) } } }
     function drawField() {
         var at = layout.field
-        gl.draw(kit.disc, { pos: [at.x + 0.4, -0.5, at.z + 0.6], scale: FIELD_R + 1.1, mode: 2, mul: [0.3, 0.36, 0.38], alpha: 0.42 })
+        gl.draw(kit.disc, { pos: [at.x + 0.4, -0.5, at.z + 0.6], stretch: [FIELD[0] + 1.3, 1, FIELD[1] + 1.3], mode: 2, mul: [0.3, 0.36, 0.38], alpha: 0.42 })
         gl.draw(kit.fieldAgar, { pos: [at.x, -0.05, at.z] })
-        gl.draw(kit.disc, { pos: [at.x, -0.03, at.z], stretch: [FIELD_R, 1, FIELD_R], yaw: viewer ? Math.PI : 0, mode: 5, tex: pools.field.tex, radius: 1 })
+        gl.draw(kit.well, { pos: [at.x, -0.03, at.z], stretch: [FIELD[0], 1, FIELD[1]], yaw: viewer ? Math.PI : 0, mode: 5, tex: pools.field.tex, radius: 1 })
         T.draw(scene())
-        if (game.heat > 1) simmer(at, FIELD_R, 1, 3)
-        if (!game.heat) snow(at, FIELD_R, 1, 7)
+        if (game.heat > 1) simmer(at, FIELD, 1, 3)
+        if (!game.heat) snow(at, FIELD, 1, 7)
     }
 
     function drawFx() {
@@ -395,7 +375,7 @@
         if (!chosen.length || !canAct()) return
         var list = chosen.map(function(c) { return game.players[viewer].cells[c] }).filter(Boolean), g = layout.mine
         if (!list.length) return
-        var at = gl.project([g.x, 0, g.z - (DISH_R + 0.15) * g.k]), sum = petriRules.total(list, game.heat), spell = petriAdvice.spell(list, game.heat), text = spell + (spell === String(sum) ? '' : ' = ' + sum)
+        var at = gl.project([g.x, 0, g.z - (DISH[1] + 0.15) * g.k]), sum = petriRules.total(list, game.heat), spell = petriAdvice.spell(list, game.heat), text = spell + (spell === String(sum) ? '' : ' = ' + sum)
         var px = Math.max(21, 0.62 * gl.unit())
         pill(text, at.x, Math.max(24, at.y), px, INK, '#fff')
     }
@@ -506,7 +486,7 @@
         })
         drawFx()
         drawCarry()
-        ;[0, 1].forEach(function(p) { var g = group(p); if (game.players[p].heat > 1) simmer(g, DISH_R * g.k, g.k, 40 + p); if (!game.players[p].heat) snow(g, DISH_R * g.k, g.k, 60 + p); gl.draw(kit.dishGlass, { pos: [g.x, 0, g.z], scale: g.k, mode: 3, mul: glass(p, game.players[p].heat), alpha: 0.9 }) })
+        ;[0, 1].forEach(function(p) { var g = group(p); if (game.players[p].heat > 1) simmer(g, DISH, g.k, 40 + p); if (!game.players[p].heat) snow(g, DISH, g.k, 60 + p); gl.draw(kit.dishGlass, { pos: [g.x, 0, g.z], scale: g.k, mode: 3, mul: glass(p, game.players[p].heat), alpha: 0.9 }) })
         gl.draw(kit.fieldGlass, { pos: [layout.field.x, 0, layout.field.z], mode: 3, mul: glass('field', game.heat), alpha: 0.9 })
         drawLabels()
         drawCue()
@@ -517,7 +497,7 @@
         if (!gl || !layout || !game || !game.players) return null
         var rect = canvas.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top, best = null
         var p = gl.ground(x, y, 0.3), g = layout.mine, reach = ROW * g.k * 0.6
-        if (Math.hypot(p.x - g.x, p.z - g.z) < (DISH_R + 0.5) * g.k) {
+        if (Math.abs(p.x - g.x) < (DISH[0] + 0.4) * g.k && Math.abs(p.z - g.z) < (DISH[1] + 0.4) * g.k) {
             for (var c = 0; c < N * N; c++) {
                 var at = cellAt(viewer, c % N, Math.floor(c / N)), d = Math.hypot(p.x - at.x, p.z - at.z)
                 if (d < reach && (!best || d < best.d)) best = { zone: 'dish', cell: c, d: d }
@@ -553,7 +533,6 @@
         ready: function() { return !!layout },
         carry: function(c) { carry = c },
         open: function(list) { ready = list },
-        pairs: function() { return pairs(viewer) },
         setCanAct: function(fn) { canAct = fn },
         point: function(zone, id) {
             if (zone === 'own' || zone === 'shared') { var w = gl.project([layout[zone].x, 0, layout[zone].z]), b = canvas.getBoundingClientRect(); return { x: w.x + b.left, y: w.y + b.top } }

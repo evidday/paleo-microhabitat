@@ -25,9 +25,9 @@ ok(!D.canMerge({ v: C.maxValue, c: RED }, { v: C.maxValue, c: RED }), 'The top r
 var g = fresh(1), me = g.players[0]
 ok(filled(me) === 2 && me.moves === C.opening[0] && me.cells.every(function(c) { return !c || c.c === 0 }), 'The dish starts with two grey mushrooms and a short opening turn')
 me.moves = 5; me.cells = row([[2, 0], [4, 0], null]); store.dispatch('P_SLIDE', { dir: 'down' })
-ok(filled(me) === 2 + C.grow[WARM][0], 'A push lets a new one sprout')
+ok(filled(me) === 2 + C.grow[WARM], 'A push lets a new one sprout')
 me.moves = C.moves; me.cells = row([[2, 0], [2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
-ok(filled(me) === 1 + C.grow[WARM][0] + C.grow[WARM][1] && me.moves === C.moves - 1, 'A push costs a move, and a fusion throws spores')
+ok(filled(me) === 1 + C.grow[WARM] && me.moves === C.moves - 1, 'A push costs a move and a fusion adds nothing')
 me.cells = row([[2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
 ok(filled(me) === 1 && me.moves === C.moves - 1, 'A push that moves nothing costs nothing')
 me.cells = row([2, 4, 2, 4, 8, 16, 8, 16, 2, 4, 2, 4, 8, 16, 8, 16].map(function(v) { return [v, 0] })); store.dispatch('P_SLIDE', { dir: 'up' })
@@ -44,7 +44,7 @@ function births(mark, fused) {
     for (var i = 0; i < 40; i++) { g = fresh(i); me = g.players[0]; me.moves = 4; me.heat = mark; me.cells = row(fused ? [[16, 0], [16, 0]] : [null, [16, 0]]); store.dispatch('P_SLIDE', { dir: 'left' }); me.cells.forEach(function(c) { if (c && c.v < 16) { n++; sum += c.v } }) }
     return { n: n / 40, size: sum / n }
 }
-;[COLD, WARM, HOT].forEach(function(m) { ok(births(m, false).n === C.grow[m][0] && births(m, true).n === C.grow[m][0] + C.grow[m][1], 'Births at mark ' + m) })
+;[COLD, WARM, HOT].forEach(function(m) { ok(births(m, false).n === C.grow[m] && births(m, true).n === C.grow[m], 'Births at mark ' + m) })
 ok(births(COLD, false).size > births(WARM, false).size && births(WARM, false).size > births(HOT, false).size, 'Cold ones are big, hot ones are small')
 g = start(7); me = g.players[0]; me.heat = HOT; me.cells = row([32, 2, 4, 2, 16, 8, 2, 4, 2].map(function(v) { return [v, 0] }))
 ok(R.spoiling(me).length === C.spoil && R.spoiling(me)[0] === 0, 'A crowded hot dish shows who is going to rot')
@@ -58,10 +58,10 @@ ok(after(HOT, HOT, COLD) === WARM && after(HOT, WARM, WARM) === HOT && after(COL
 
 // --- the shared dish
 g = start(2); me = g.players[0]
-ok(g.tiles.length === 19 && R.soil(g).length === 17 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return Math.abs(t.x + m.x) < 1e-9 && Math.abs(t.z + m.z) < 1e-9 && (!t.food || t.food.need === m.food.need) }), 'Nineteen mirrored cells, the same numbers for both sides')
-ok(R.soil(g).filter(function(t) { return t.food }).length === 16 && g.tiles[9].mold === C.moldStart, 'Sixteen puddles and mold in the middle')
-var a = R.near(17)[0], far = R.near(1)[0]
-plain(g); puddle(g, a, 14); puddle(g, far, 4); g.tiles[9].food = null; g.tiles[9].mold = 48
+ok(g.tiles.length === 13 && R.soil(g).length === 11 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return Math.abs(t.x + m.x) < 1e-9 && Math.abs(t.z + m.z) < 1e-9 && (!t.food || t.food.need === m.food.need) }), 'Thirteen mirrored cells, the same numbers for both sides')
+ok(R.soil(g).filter(function(t) { return t.food }).length === 10 && g.tiles[6].mold === C.moldStart, 'Ten puddles and mold in the middle')
+var a = R.near(C.bases[0])[0], far = R.near(C.bases[1])[0]
+plain(g); puddle(g, a, 14); puddle(g, far, 4); g.tiles[6].food = null; g.tiles[6].mold = 48
 me.cells = row([[8, 0], [4, 0], [2, 0], [2, 0], [16, 0]])
 plant([1], far); ok(!g.tiles[far].unit && me.cells[1], 'A far cell is out of reach')
 plant([1, 2, 3], a); ok(!g.tiles[a].unit && me.cells[1], 'A sum that is not enough is refused and not spent')
@@ -74,7 +74,7 @@ ok(R.number(g, g.tiles[a]) === 16 && me.moves === C.moves - 1 && me.exact === 1,
 me.cells = row([[8, 0], [2, 0], [2, 0]]); plant([0], a)
 ok(R.number(g, g.tiles[a]) === 24 && g.tiles[a].unit.items.length === 2, 'An own cell can be strengthened')
 plant([1, 2], a); ok(g.tiles[a].unit.items.length === 2, 'but holds only three')
-ok(R.soil(g).filter(function(t) { return t.food }).length === 15, 'Nutrients never come back')
+ok(R.soil(g).filter(function(t) { return t.food }).length === 9, 'Nutrients never come back')
 
 // --- temperature doubles one colour
 g = start(3); me = g.players[0]; plain(g); colony(g, a, 1, [[8, BLUE], [4, 0]]); me.cells = row([[8, YELLOW], [2, 0], [4, 0]])
@@ -90,7 +90,7 @@ ok(g.tiles[a].owner === 0 && R.number(g, g.tiles[a]) === 16 && me.kills === 1 &&
 
 // --- mold
 g = start(4); g.round = C.moldFrom - 1; ok(R.creep(g, HOT).length === 0, 'Mold gives everybody time to settle down')
-g.round = C.moldFrom; me = g.players[0]; plain(g); rotten(g, 9, 12); var low = R.near(9)[2]; puddle(g, low, 16)
+g.round = C.moldFrom; me = g.players[0]; plain(g); rotten(g, 6, 12); var low = R.near(6)[2]; puddle(g, low, 16)
 ok(R.creep(g, COLD).length === 0 && R.creep(g, WARM).length === 1 && R.creep(g, HOT).length === 2, 'It sleeps in the cold and runs in the heat')
 ok(R.creep(g)[0].to === low, 'It goes to the neighbour with the smallest number')
 colony(g, low, 0, [[4, RED]]); store.dispatch('P_END')
@@ -166,7 +166,7 @@ ok(Math.abs(wins[0] - wins[1]) < matches * 0.2, 'The first and the second player
 ok(heats.every(function(n) { return n > (heats[0] + heats[1] + heats[2]) * 0.15 }), 'All three own temperatures are in use (' + heats.join('/') + ')')
 rounds.sort(function(a, b) { return a - b })
 console.log('matches', matches, 'wins first/second/mold/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes), 'own temperatures', heats.join('/'), 'rotten per match', (rotten / matches).toFixed(1))
-;[['never fights', { calm: 1 }, 0.7], ['always keeps 10 degrees', { mark: COLD }, 0.5], ['always keeps 25 degrees', { mark: WARM }, 0.5], ['always keeps 40 degrees', { mark: HOT }, 0.5], ['plants anywhere', { wild: 1 }, 0.5], ['avoids fusing in the own dish', { push: apart }, 0.6], ['pushes the own dish anyhow', { push: anyhow }, 0.5], ['ignores exact sums', { blunt: 1 }, -1], ['ignores mold', { dirty: 1 }, -1], ['is the first rival of a newcomer', { wild: 1, lazy: 1, mark: WARM }, 0.3]].forEach(function(x) {
+;[['never fights', { calm: 1 }, 0.7], ['always keeps 10 degrees', { mark: COLD }, 0], ['always keeps 25 degrees', { mark: WARM }, 0.3], ['always keeps 40 degrees', { mark: HOT }, 0], ['plants anywhere', { wild: 1 }, -1], ['avoids fusing in the own dish', { push: apart }, 0.4], ['pushes the own dish anyhow', { push: anyhow }, 0.4], ['ignores exact sums', { blunt: 1 }, -1], ['ignores mold', { dirty: 1 }, -1], ['is the first rival of a newcomer', { wild: 1, lazy: 1, mark: WARM }, 0.3]].forEach(function(x) {
     var won = 0, lost = 0
     for (var i = 1; i <= matches; i++) { var w = play(i, i % 2, x[1]).winner; if (w === 1 - i % 2) won++; else if (w === i % 2) lost++ }
     console.log('  a bot that ' + x[0] + ' wins ' + lost + ', loses ' + won + ', neither ' + (matches - won - lost))
