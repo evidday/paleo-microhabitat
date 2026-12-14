@@ -1,13 +1,13 @@
-// The shared dish: 19 hexes, two of them hold the mothers. Pure queries, no state writes.
+// The shared dish: 13 hexes, two of them hold the mothers. Pure queries, no state writes.
 // Every other cell has one number: nutrients, a colony or mold. Collect enough and the cell is yours.
 ;(function() {
     'use strict'
     var C = petriConfig, W = Math.sqrt(3) * C.hex, NEAR = []
 
-    // Cells are listed so that cell i and cell 18 - i are mirror images.
+    // Cells are listed so that cell i and the same cell from the end are mirror images.
     var CELLS = (function() {
         var out = []
-        for (var r = -2; r <= 2; r++) for (var q = Math.max(-2, -2 - r); q <= Math.min(2, 2 - r); q++) out.push({ x: W * (q + r / 2), z: 1.5 * C.hex * r })
+        C.rows.forEach(function(n, r) { for (var i = 0; i < n; i++) out.push({ x: W * (i - (n - 1) / 2), z: 1.5 * C.hex * (r - (C.rows.length - 1) / 2) }) })
         return out
     })()
     CELLS.forEach(function(a, i) { NEAR.push(CELLS.map(function(b, j) { return j }).filter(function(j) { return j !== i && Math.hypot(a.x - CELLS[j].x, a.z - CELLS[j].z) < W * 1.1 })) })

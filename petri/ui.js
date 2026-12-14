@@ -3,7 +3,7 @@
     'use strict'
     var C = petriConfig, R = petriRules, A = petriAdvice
     var chosen = [], toastTimer = null, opened = false, touch = null, idle = false, idleTimer = null, goalShown = 0, learned = {}
-    try { learned = JSON.parse(localStorage.getItem('petri-lessons-7') || '{}') } catch (e) {}
+    try { learned = JSON.parse(localStorage.getItem('petri-lessons-8') || '{}') } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
     function game() { return store.state.petri }
@@ -15,7 +15,7 @@
         learned[key] = true
         keep()
     }
-    function keep() { try { localStorage.setItem('petri-lessons-7', JSON.stringify(learned)) } catch (e) {} }
+    function keep() { try { localStorage.setItem('petri-lessons-8', JSON.stringify(learned)) } catch (e) {} }
     // The only words on the table: they appear when the player asks about something, then leave.
     function note(text) {
         $('toast').textContent = text
@@ -68,17 +68,17 @@
             function once(key, times, words) { if ((learned[key] || 0) < times) { learned[key] = (learned[key] || 0) + 1; keep(); text = words } }
             if (e.kind === 'plant' && e.owner === who && e.exact) once('exact', 2, 'Ровно! Этот ход бесплатный')
             if (e.kind === 'slide' && e.owner === who && e.gone.length) once('full', 2, 'Чашка забита: два самых мелких улетели')
-            if (e.kind === 'heat') once('climate', 3, 'Обе чашки ' + (e.mark > e.was ? 'греют' : 'студят') + ' общую: теперь ' + A.HUE[e.mark] + ' вдвое сильнее')
+            if (e.kind === 'heat') once('climate', 3, 'Обе чашки ' + (e.mark > e.was ? 'греют' : 'студят') + ' общую: теперь ' + A.HUE[e.mark] + ' ×' + C.double)
             if (e.kind === 'spoil' && e.owner === who) once('spoil', 2, 'В жаркой тесной чашке сгнили самые большие грибы')
             if (e.kind === 'death' && e.owner === who && after && after.kind === 'plant') once('lost', 2, 'Клетку отняли: чужая сумма больше')
-            if (e.kind === 'mold') once('rot', 2, 'Плесень берёт клетку с самым маленьким числом. Следующая мигает зелёным')
+            if (e.kind === 'mold') once('rot', 2, 'Где мигает зелёным, туда придёт плесень')
             if (!text) return
             news.text = text
             news.until = performance.now() + 3800
             setTimeout(render, 3900)
         })
         // A warning that can still be acted on goes before any news.
-        if (mine() && R.spoiling(g.players[who]).length) return 'Жарко и тесно! Зелёные сгниют после хода: сажай их или остуди чашку'
+        if (mine() && R.spoiling(g.players[who]).length) return 'Тесно! Зелёные сгниют: сажай их или остуди чашку'
         if (performance.now() < news.until) return news.text
         var m = R.moldy(g)
         return mine() && m >= C.moldLimit - 2 ? 'У плесени ' + m + ' ' + R.plural(m, 'клетка', 'клетки', 'клеток') + ' из ' + C.moldLimit + '! Ещё чуть-чуть, и она победит' : ''
@@ -178,7 +178,7 @@
         if (g.players[g.active].heat !== mark) { chosen = []; practise('warm'); send('P_WARM', { mark: mark }) }
         note(GROW[mark])
     }
-    var MOLD = ['плесень спит', 'плесень ползёт', 'плесень бежит'], GROW = ['Растут редко, зато крупные', 'Растут ровно', 'Лезут толпой, в тесноте гниют'], SHORT = ['редко', 'ровно', 'толпой']
+    var MOLD = ['плесень спит', 'плесень ползёт', 'плесень бежит'], GROW = ['По одному грибу за сдвиг, часто крупный', 'По два гриба за сдвиг', 'По три гриба за сдвиг, в тесноте гниют'], SHORT = ['+1 гриб', '+2 гриба', '+3 гриба']
     function tapDish(cell) {
         var g = game(), t = cell >= 0 && g.players[g.active].cells[cell], at = chosen.indexOf(cell)
         if (!t) chosen = []
@@ -233,12 +233,13 @@
             if (petriView.busy()) { petriView.hurry(); return }
             var hit = petriView.pick(e.clientX, e.clientY), g = game(), item = null
             var t = hit && g.players && mine() && hit.zone === 'dish' && hit.cell >= 0 && g.players[g.active].cells[hit.cell]
-            if (t) item = { cell: hit.cell }
+            // Like in 2048, a push may start anywhere, even on a mushroom. Only a mushroom that is already picked can be carried.
+            if (t && chosen.indexOf(hit.cell) >= 0) item = { cell: hit.cell }
             touch = { x: e.clientX, y: e.clientY, id: e.pointerId, used: false, hit: hit, item: item }
             scene.setPointerCapture(e.pointerId)
         })
         scene.addEventListener('pointermove', function(e) {
-            if (!touch || touch.id !== e.pointerId || touch.used || !touch.hit) return
+            if (!touch || touch.id !== e.pointerId || touch.used) return
             var dx = e.clientX - touch.x, dy = e.clientY - touch.y, far = Math.max(Math.abs(dx), Math.abs(dy))
             if (touch.carry) {
                 touch.carry.x = e.clientX - sceneBox().left; touch.carry.y = e.clientY - sceneBox().top
@@ -246,14 +247,13 @@
                 if (tile !== touch.over) { touch.over = tile; render() }
                 return
             }
-            if (far < 26) return
+            if (far < (touch.item ? 12 : 22)) return
             if (touch.item) {
-                // Whatever was chosen before travels together with the mushroom under the finger.
-                if (chosen.indexOf(touch.item.cell) < 0) chosen = chosen.length < C.squad ? chosen.concat(touch.item.cell) : [touch.item.cell]
+                // All the picked ones travel together.
                 touch.carry = { x: e.clientX - sceneBox().left, y: e.clientY - sceneBox().top, cells: chosen.slice(), items: hand() }
                 petriView.carry(touch.carry)
                 render()
-            } else if (touch.hit.zone === 'dish') { touch.used = true; slide(direction(dx, dy)) }
+            } else { touch.used = true; slide(direction(dx, dy)) }
         })
         scene.addEventListener('pointerup', function(e) {
             if (!touch || touch.id !== e.pointerId) return

@@ -4,7 +4,7 @@
     'use strict'
     var C = petriConfig, D = petriDish, R = petriRules, MARKS = [0, 1, 2]
     // What the bot cares about, in cells: 1 is "one more cell".
-    var W = { cell: 1, foe: 0.9, race: 2, mold: 0.6, free: 0.3, strong: 0.2, waste: 0, go: 0.8, last: 0.4, add: 0.22, spores: 5, keep: 6, answer: 8, board: 0.03, hand: 0, fear: 4, save: 90 }
+    var W = { cell: 1, foe: 0.9, race: 2, mold: 0, free: 0.3, strong: 0.2, waste: 0, go: 0.8, last: 0.4, add: 0.22, spores: 5, keep: 6, answer: 8, board: 0.03, hand: 0, fear: 0, save: 90 }
 
     // Every set of one, two or three dish mushrooms, one per distinct set of numbers and colours.
     function sets(cells) {

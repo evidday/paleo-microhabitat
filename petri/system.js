@@ -22,7 +22,7 @@
 
     function create(mode) {
         var g = {
-            phase: 'play', mode: ['solo', 'hotseat', 'room'].indexOf(mode) < 0 ? 'solo' : mode, round: 1, active: 0, tiles: [], players: [], bases: [17, 1], nextId: 0,
+            phase: 'play', mode: ['solo', 'hotseat', 'room'].indexOf(mode) < 0 ? 'solo' : mode, round: 1, active: 0, tiles: [], players: [], bases: C.bases.slice(), nextId: 0,
             heat: 1, log: [], winner: null, cause: '', events: [], eventId: 0
         }
         R.CELLS.forEach(function(at, i) { g.tiles.push({ id: i, x: at.x, z: at.z, kind: 'soil', owner: -1, unit: null, food: null, mold: 0 }) })
@@ -113,7 +113,7 @@
             if (a && a.game) state.petri = JSON.parse(JSON.stringify(a.game))
         }, 'petri')
 
-        // A push moves everything, fuses equal numbers and lets grey mushrooms sprout: how many depends on the own thermostat and on the number of fusions. A push that moves nothing costs nothing.
+        // A push moves everything, fuses equal numbers and lets grey mushrooms sprout: how many depends on the own thermostat. A push that moves nothing costs nothing.
         on('P_SLIDE', function(g, a) {
             var pl = g.players[g.active], gone = [], born = []
             if (D.DIRS.indexOf(a.dir) < 0 || pl.moves < 1) return
@@ -125,8 +125,7 @@
             if (!result.changed && !gone.length && pl.cells.some(Boolean)) return
             pl.moves--
             pl.cells = result.cells
-            var grow = C.grow[pl.heat]
-            for (var i = 0; i < grow[0] + grow[1] * result.merges.length; i++) { var cell = sprout(g, g.active); if (cell >= 0) born.push(cell) }
+            for (var i = 0; i < C.grow[pl.heat]; i++) { var cell = sprout(g, g.active); if (cell >= 0) born.push(cell) }
             result.merges.forEach(function(m) { pl.best = Math.max(pl.best, m.v) })
             emit(g, 'slide', { owner: g.active, mark: pl.heat, moves: result.moves, merges: result.merges, gone: gone, born: born })
         })
