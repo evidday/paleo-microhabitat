@@ -221,18 +221,11 @@
         return geo
     }
 
-    function nutrient(kind) {
-        var geo = new Geometry(), i
-        // Each soil shows its gift: a golden bead is a dish move, a flask is pigment, a dumbbell is strength.
-        if (kind === 'sugar') ball(geo, 0, 0.3, 0, 0.3, 0.3, 0.3, [1, 0.74, 0.16], 12)
-        if (kind === 'water') {
-            lathe(geo, [[0.001, 0], [0.27, 0], [0.29, 0.06], [0.11, 0.36], [0.11, 0.5]], function(k) { return k < 0.72 ? mix([0.1, 0.5, 0.9], [0.35, 0.75, 1], k) : [0.86, 0.92, 0.94] }, null, 20)
-            lathe(geo, [[0.1, 0.5], [0.15, 0.52], [0.15, 0.56], [0.001, 0.56]], function() { return [0.72, 0.78, 0.8] }, null, 20)
-        }
-        if (kind === 'yeast') {
-            geo.branch([-0.3, 0.26, 0], [0.3, 0.26, 0], 0.055, '#8b9499')
-            ;[-1, 1].forEach(function(s) { ball(geo, s * 0.3, 0.26, 0, 0.11, 0.26, 0.26, [0.93, 0.3, 0.2], 10); ball(geo, s * 0.43, 0.26, 0, 0.07, 0.18, 0.18, [0.75, 0.18, 0.12], 8) })
-        }
+    // A drop of nutrient broth: round belly, sharp tip.
+    function drop() {
+        var geo = new Geometry()
+        lathe(geo, [[0.001, 0], [0.3, 0.02], [0.45, 0.14], [0.5, 0.32], [0.44, 0.52], [0.3, 0.72], [0.15, 0.92], [0.05, 1.08], [0.001, 1.16]], function(k) { return mix([0.72, 0.72, 0.72], [1.12, 1.12, 1.12], k) }, null, 22)
+        ball(geo, -0.17, 0.5, 0.36, 0.08, 0.13, 0.04, [2.2, 2.2, 2.2], 6)
         return geo
     }
 
@@ -284,7 +277,7 @@
     }
 
     window.petriModels = {
-        mushroom: mushroom, mother: mother, mold: mold, hex: hex, nutrient: nutrient, dish: dish, disc: disc, ring: ring,
+        mushroom: mushroom, mother: mother, mold: mold, hex: hex, drop: drop, dish: dish, disc: disc, ring: ring,
         sphere: sphere, plus: plus, beaker: beaker, well: well, tileTint: tileTint, stops: stops, AGAR: AGAR, rgb: rgb
     }
 })()

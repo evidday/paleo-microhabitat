@@ -3,7 +3,7 @@
     'use strict'
     var raw = new URLSearchParams(location.search).get('seed'), seed = raw === null ? Date.now() >>> 0 : Number(raw)
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) seed = 42
-    var timer = null, stopped = false, pace = { P_ROLL: 380, P_SLIDE: 210, P_PLANT: 700, P_END: 700 }
+    var timer = null, stopped = false, pace = { P_ROLL: 300, P_SLIDE: 190, P_PLANT: 850, P_WARM: 250, P_HEAT: 900, P_END: 900 }
 
     store.resetState(seed)
     petriSystem.init()
@@ -23,9 +23,9 @@
     function schedule() {
         clearTimeout(timer)
         var g = store.state.petri
-        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : g.waves ? 'battle' : 'prepare', challenge: g.round > 4 })
+        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : petriRules.moldy(g) > 4 ? 'battle' : 'prepare', challenge: g.round > 4 })
         if (stopped || g.phase !== 'play' || g.mode !== 'solo' || g.active !== 1) return
-        var a = petriBot.choose(g, petriUI.beginner() ? { blind: 1, greedy: 1 } : null)   // an easier rival until the first win
+        var a = petriBot.choose(g, petriUI.beginner() ? { greedy: 1, sloppy: 1 } : null)   // an easier rival until the first win
         timer = setTimeout(function act() {
             // The rival thinks only after the fight has been watched.
             if (petriView.busy()) { timer = setTimeout(act, 150); return }
