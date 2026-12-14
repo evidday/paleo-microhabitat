@@ -1,5 +1,5 @@
 // The shared dish: 19 hexes, two of them hold the mothers. Pure queries, no state writes.
-// A cell is empty, holds a meal with a number, or is moldy. Up to three mushrooms stand on a meal and their numbers add up.
+// Every other cell has one number: nutrients, a colony or mold. Collect enough and the cell is yours.
 ;(function() {
     'use strict'
     var C = petriConfig, W = Math.sqrt(3) * C.hex, NEAR = []
@@ -14,59 +14,44 @@
 
     function near(id) { return NEAR[id] }
     function mirror(id) { return CELLS.length - 1 - id }
-    function mother(g, p) { return g.tiles[g.bases[p]].unit }
     function soil(g) { return g.tiles.filter(function(t) { return t.kind === 'soil' }) }
-    function moldy(g) { return g.tiles.filter(function(t) { return t.mold }).length }
     function land(g, p) { return soil(g).filter(function(t) { return t.owner === p }).length }
-    function income(g, p) { return C.income + Math.floor(land(g, p) / C.landPerRoll) }
-    function total(list) { return list.reduce(function(sum, c) { return sum + c.v }, 0) }
-    function mask(list) { return list.reduce(function(m, c) { return m | c.c }, 0) }
+    function moldy(g) { return soil(g).filter(function(t) { return t.mold }).length }
 
-    // Cells that a roll will clear: the smallest mushrooms, only as many as there is no room for.
-    function leaving(cells) {
-        var full = cells.map(function(c, i) { return i }).filter(function(i) { return cells[i] }), extra = Math.max(0, full.length + C.rollSize - cells.length)
-        return full.sort(function(a, b) { return cells[a].v - cells[b].v || a - b }).slice(0, extra)
-    }
+    // A mushroom whose colour is the temperature of the shared dish counts twice.
+    function worth(c, heat) { return c.v * (c.c === C.strains[heat] ? C.double : 1) }
+    function total(list, heat) { return list.reduce(function(sum, c) { return sum + worth(c, heat) }, 0) }
+    // The number written on a cell. Colonies grow and shrink with the thermostat; nutrients and mold do not.
+    function number(g, t, heat) { return t.unit && !t.unit.core ? total(t.unit.items, heat === undefined ? g.heat : heat) : t.mold || (t.food ? t.food.need : 0) }
 
-    // A colony reaches only the cells that touch its mother or its land.
-    function open(g, p, t) { return t.kind === 'soil' && (!!t.unit && t.unit.owner === p || near(t.id).some(function(n) { return g.tiles[n].owner === p })) }
-    // The number written on the cell: how much has to be collected to eat, to clean or to throw out.
-    function number(t) { return t.unit && !t.unit.core ? t.unit.mass : t.mold || (t.food ? t.food.need : 0) }
+    // A player reaches the cells that touch the mother or the land, and the land itself.
+    function open(g, p, t) { return t.kind === 'soil' && (t.owner === p || near(t.id).some(function(n) { return g.tiles[n].owner === p })) }
 
-    // What happens if these dish mushrooms go to this cell: put, add, clean, attack or nothing.
+    // What happens if these dish mushrooms go to this cell: eat, clean, attack, add or nothing.
     function deed(g, p, list, t) {
         if (!list.length || list.length > C.squad || !open(g, p, t)) return null
-        var sum = total(list), own = t.unit && t.unit.owner === p
-        if (t.unit && !own) return sum > t.unit.mass ? 'attack' : null
-        if (t.mold) return sum >= t.mold ? 'clean' : null
-        if (!t.food) return null
-        var count = list.length + (own ? t.unit.items.length : 0)
-        // Three mushrooms that are still not enough would be stuck there for ever.
-        if (count > C.squad || count === C.squad && sum + (own ? t.unit.mass : 0) < t.food.need) return null
-        return own ? 'add' : 'put'
+        if (t.owner === p) return t.unit.items.length + list.length <= C.squad ? 'add' : null
+        var sum = total(list, g.heat), need = number(g, t)
+        if (t.unit) return sum > need ? 'attack' : null
+        return sum < need ? null : t.mold ? 'clean' : 'eat'
     }
-    // What the cell pays when its mushrooms are still there next turn. Null if they are too few.
-    function portion(g, food) { return Math.max(1, food.count + C.yield[g.heat]) }
-    function meal(g, food, sum, colours) {
-        if (!food || sum < food.need) return null
-        var exact = sum === food.need
-        return { kind: food.kind, exact: exact, salad: C.classes.every(function(c) { return colours & c }), amount: portion(g, food) * (exact ? C.exact : 1) }
-    }
+    // An exact sum on nutrients or on mold costs no move.
+    function exact(g, list, t) { return !t.unit && total(list, g.heat) === number(g, t) }
 
-    // Mold sleeps in the cold and runs in the heat, so only a part of its plans comes true.
-    function creeping(g) { return g.creep.slice(0, Math.ceil(moldy(g) / C.creep) * C.pace[g.heat]) }
-    // Where mold could go after this round at full heat: to nutrients first, then to somebody's land, then anywhere.
-    function creep(g, pick) {
-        var from = g.tiles.filter(function(t) { return t.mold }), count = Math.ceil(from.length / C.creep) * C.pace[2], taken = {}, out = []
-        while (out.length < count) {
-            var ways = []
-            from.forEach(function(t) { near(t.id).forEach(function(n) { var to = g.tiles[n]; if (to.kind === 'soil' && !to.unit && !to.mold && !taken[n]) ways.push({ from: t.id, to: n, taste: to.food ? 2 : to.owner >= 0 ? 1 : 0 }) }) })
-            var best = Math.max.apply(null, ways.map(function(w) { return w.taste }))
-            ways = ways.filter(function(w) { return w.taste === best })
-            if (!ways.length) break
-            var w = ways[pick(ways.length)]
-            taken[w.to] = true
-            out.push({ from: w.from, to: w.to })
+    // Cells that mold takes at the end of this turn: always the neighbour with the smallest number. When there is no mold, the biggest puddle goes bad.
+    function creep(g, heat) {
+        var mark = heat === undefined ? g.heat : heat, ill = g.tiles.map(function(t) { return !!t.mold }), out = []
+        for (var i = 0; i < C.pace[mark]; i++) {
+            var best = null
+            if (ill.some(Boolean)) soil(g).forEach(function(t) {
+                if (ill[t.id]) return
+                var from = near(t.id).find(function(n) { return ill[n] }), n = number(g, t, mark)
+                if (from !== undefined && (!best || n < best.n)) best = { from: from, to: t.id, n: n }
+            })
+            else soil(g).forEach(function(t) { if (t.food && (!best || t.food.need > best.n)) best = { from: t.id, to: t.id, n: t.food.need } })
+            if (!best) break
+            ill[best.to] = true
+            out.push(best)
         }
         return out
     }
@@ -74,7 +59,7 @@
     function plural(n, one, few, many) { var a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many }
 
     window.petriRules = {
-        CELLS: CELLS, near: near, mirror: mirror, mother: mother, soil: soil, moldy: moldy, land: land, income: income, total: total, mask: mask, leaving: leaving,
-        open: open, number: number, deed: deed, meal: meal, portion: portion, creep: creep, creeping: creeping, plural: plural
+        CELLS: CELLS, near: near, mirror: mirror, soil: soil, land: land, moldy: moldy, worth: worth, total: total, number: number,
+        open: open, deed: deed, exact: exact, creep: creep, plural: plural
     }
 })()

@@ -1,139 +1,161 @@
 // Headless checks of the petri-dish game:  node tests/run-petri.cjs [matches]
 globalThis.window = globalThis
-var path = require('path'), src = path.join(__dirname, '..', 'src')
-;['store/store.js', 'petri/config.js', 'petri/dish.js', 'petri/rules.js', 'petri/battle.js', 'petri/system.js', 'petri/advice.js', 'petri/bot.js']
+var fs = require('fs'), path = require('path'), src = path.join(__dirname, '..', 'src')
+;['store/store.js', 'petri/config.js', 'petri/dish.js', 'petri/rules.js', 'petri/battle.js', 'petri/system.js', 'petri/advice.js', 'petri/bot.js', 'petri/journal.js']
     .forEach(function(f) { require(path.join(src, f)) })
-var C = petriConfig, D = petriDish, R = petriRules, S = C.SHIELD, B = C.BRAWL, P = C.SPIT, passed = 0, failed = 0, id = 5000
+var C = petriConfig, D = petriDish, R = petriRules, BLUE = C.SHIELD, RED = C.BRAWL, YELLOW = C.SPIT, COLD = 0, WARM = 1, HOT = 2, passed = 0, failed = 0, id = 5000
 function ok(value, text) { if (value) passed++; else { failed++; console.log('FAIL:', text) } }
-function start(seed) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START'); return store.state.petri }
+function fresh(seed) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START'); return store.state.petri }
+// Most checks need a whole ordinary turn, not the short opening one.
+function start(seed) { var g = fresh(seed); g.players[0].moves = C.moves; return g }
 function row(list) { var cells = list.map(function(t) { return t && { id: ++id, v: t[0], c: t[1] } }); while (cells.length < 16) cells.push(null); return cells }
-function unit(owner, mask, mass) { return { id: ++id, owner: owner, mask: mask, mass: mass, items: [{ v: mass, c: mask }], core: false } }
-function puddle(g, tile, kind, need, count) { g.tiles[tile].food = { id: ++id, kind: kind, need: need, count: count, life: C.fresh } }
-function clear(g) { g.tiles.forEach(function(t) { t.food = null; t.mold = 0; if (t.kind === 'soil') { t.unit = null; t.owner = -1 } }); g.creep = []; g.twins = [] }
-function next() { store.dispatch('P_END'); store.dispatch('P_END') }
+function colony(g, tile, owner, items) { var t = g.tiles[tile]; t.owner = owner; t.food = null; t.mold = 0; t.unit = { id: ++id, owner: owner, items: items.map(function(m) { return { v: m[0], c: m[1] } }), core: false } }
+function puddle(g, tile, need) { var t = g.tiles[tile]; t.owner = -1; t.mold = 0; t.unit = null; t.food = { id: ++id, need: need } }
+function rotten(g, tile, n) { var t = g.tiles[tile]; t.owner = -1; t.food = t.unit = null; t.mold = n }
+function plain(g) { R.soil(g).forEach(function(t) { puddle(g, t.id, 40) }) }
 function filled(pl) { return pl.cells.filter(Boolean).length }
+function plant(cells, tile) { store.dispatch('P_PLANT', { cells: cells, tile: tile }) }
 
-// --- dish: merging
-var s = D.slide(row([[2, B], [2, B], [4, B], null]), 'left')
-ok(s.cells[0].v === 4 && s.cells[1].v === 4 && !s.cells[2], 'A push merges each pair once')
-ok(D.slide(row([[2, B], [2, B], [2, B], [2, B]]), 'right').cells[3].v === 4, 'Slides towards the chosen wall')
-ok([2, 8, 16].every(function(v) { return !D.slide(row([[v, B], [v, P]]), 'left').changed }), 'Different colours do not merge while small')
-s = D.slide(row([[32, B], [32, P]]), 'left')
-ok(s.cells[0].v === 64 && s.cells[0].c === (B | P) && s.merges[0].hybrid, '32 + 32 of different colours make a hybrid')
-ok(!D.canMerge({ v: C.maxValue, c: B }, { v: C.maxValue, c: B }), 'Top rank does not merge further')
-ok(D.path(row([[2, B], null, null, null, null, [2, B]]), 3).length === 2 && D.path(row([[2, B], [4, B]]), 3) === null, 'The shortest way to a merge is found')
-
-// --- roll
-var g = start(1), me = g.players[0]
-ok(!filled(me) && me.rolls === C.startRolls, 'The dish starts empty, with rolls')
-store.dispatch('P_ROLL'); store.dispatch('P_ROLL')
-ok(filled(me) === 6 && me.rolls === C.startRolls - 2, 'A roll gives three mushrooms')
-store.dispatch('P_SLIDE', { dir: 'left' })
-ok(me.rolls === C.startRolls - 2 && filled(me) <= 6, 'Pushing the dish is free and adds nothing')
-me.cells = row([2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128].map(function(v) { return [v, B] })); me.rolls = 1
-store.dispatch('P_ROLL')
-ok(filled(me) === 16 && !me.rolls && me.cells.some(function(c) { return c.v === 256 }), 'A crowded dish lets the smallest go')
-me.cells = row([]); store.dispatch('P_ROLL')
-ok(!filled(me), 'No rolls left, nothing grows')
-var loved = [0, 0, 0]
-for (var mark = 0; mark < 3; mark++) {
-    store.dispatch('P_WARM', { mark: mark })
-    for (var n = 0; n < 60; n++) { me.cells = row([]); me.rolls = 1; store.dispatch('P_ROLL'); loved[mark] += me.cells.filter(function(c) { return c && c.c === C.strains[mark] }).length }
-}
-ok(loved.every(function(v) { return v > 80 && v < 120 }) && me.sent === 0, 'Every mark of the own thermostat has its strain, for free (' + loved.join(' ') + ' of 180)')
+// --- my dish: 2048
+var s = D.slide(row([[2, 0], [2, RED], [4, BLUE], null]), 'left', YELLOW)
+ok(s.cells[0].v === 4 && s.cells[0].c === YELLOW && s.cells[1].v === 4 && s.cells[1].c === BLUE && !s.cells[2], 'Equal numbers of any colour fuse once and take the colour of the dish')
+ok(D.slide(row([[2, 0], [2, 0], [2, 0], [2, 0]]), 'right', RED).cells[3].v === 4, 'Slides towards the chosen wall')
+ok(!D.slide(row([[2, 0], [4, 0], [2, 0], [4, 0]]), 'left', RED).changed, 'Different numbers never fuse')
+ok(!D.canMerge({ v: C.maxValue, c: RED }, { v: C.maxValue, c: RED }), 'The top rank does not fuse further')
+var g = fresh(1), me = g.players[0]
+ok(filled(me) === 2 && me.moves === C.opening[0] && me.cells.every(function(c) { return !c || c.c === 0 }), 'The dish starts with two grey mushrooms and a short opening turn')
+me.moves = 5; me.cells = row([[2, 0], [4, 0], null]); store.dispatch('P_SLIDE', { dir: 'down' })
+ok(filled(me) === 2 + C.sprouts, 'A push lets a new one sprout')
+me.moves = C.moves; me.cells = row([[2, 0], [2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
+ok(filled(me) === 1 + C.sprouts + C.spores && me.moves === C.moves - 1, 'A push costs a move, and a fusion throws spores')
+me.cells = row([[2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
+ok(filled(me) === 1 && me.moves === C.moves - 1, 'A push that moves nothing costs nothing')
+me.cells = row([2, 4, 2, 4, 8, 16, 8, 16, 2, 4, 2, 4, 8, 16, 8, 16].map(function(v) { return [v, 0] })); store.dispatch('P_SLIDE', { dir: 'up' })
+ok(me.moves === C.moves - 2 && g.events[g.events.length - 1].gone.length === 2, 'A jammed dish throws the two smallest out and goes on')
+store.dispatch('P_WARM', { mark: HOT })
+ok(me.heat === HOT && me.moves === C.moves - 3 && g.heat === WARM, 'The own thermostat costs a move and leaves the shared one alone')
+me.cells = row([[8, 0], [8, BLUE]]); store.dispatch('P_SLIDE', { dir: 'left' })
+ok(me.cells[0].v === 16 && me.cells[0].c === RED && me.best === 16, 'At 40 degrees the fused ones are red')
+me.moves = 1; store.dispatch('P_WARM', { mark: HOT }); ok(me.moves === 1, 'Turning to the same mark costs nothing')
 
 // --- the shared dish
 g = start(2); me = g.players[0]
-ok(g.tiles.length === 19 && R.soil(g).length === 17 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return Math.abs(t.x + m.x) < 1e-9 && Math.abs(t.z + m.z) < 1e-9 }), 'Nineteen mirrored cells, two of them are mothers')
-var foods = g.tiles.filter(function(t) { return t.food })
-ok(foods.length === 6 && foods.some(function(t) { return R.open(g, 0, t) }) && foods.some(function(t) { return R.open(g, 1, t) }), 'Both sides start with nutrients in reach')
-clear(g)
-var a = R.near(17)[0], far = 9
-puddle(g, a, 'grow', 14, 2); puddle(g, far, 'grow', 4, 1)
-me.cells = row([[8, B], [4, B], [2, S], [2, P], [16, B]])
-store.dispatch('P_PLANT', { cells: [1], tile: far }); ok(!g.tiles[far].unit && me.cells[1], 'A far cell is out of reach')
-store.dispatch('P_PLANT', { cells: [1, 2, 3], tile: a }); ok(!g.tiles[a].unit, 'Three mushrooms that are not enough are refused')
-store.dispatch('P_PLANT', { cells: [0, 0], tile: a }); ok(!g.tiles[a].unit, 'One mushroom cannot be counted twice')
-store.dispatch('P_PLANT', { cells: [0, 1, 2], tile: a })
-ok(g.tiles[a].unit.mass === 14 && !me.cells[0] && me.sent === 1, 'Three mushrooms add up')
-next()
-ok(R.mother(g, 0).mass === 4 && g.tiles[a].owner === 0 && !g.tiles[a].unit && me.exact === 1, 'An exact sum eats a double portion and leaves the land')
-clear(g); puddle(g, a, 'grow', 14, 2); me.cells = row([[16, B]]); store.dispatch('P_PLANT', { cells: [0], tile: a }); next()
-ok(R.mother(g, 0).mass === 6, 'Leftovers give the plain portion')
-clear(g); puddle(g, a, 'rolls', 6, 2); me.cells = row([[2, B], [2, S], [2, P]]); me.rolls = 0; store.dispatch('P_PLANT', { cells: [0, 1, 2], tile: a }); next()
-ok(me.rolls === C.income + 4 + C.salad, 'Golden spores and three colours give rolls')
+ok(g.tiles.length === 19 && R.soil(g).length === 17 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return Math.abs(t.x + m.x) < 1e-9 && Math.abs(t.z + m.z) < 1e-9 && (!t.food || t.food.need === m.food.need) }), 'Nineteen mirrored cells, the same numbers for both sides')
+ok(R.soil(g).filter(function(t) { return t.food }).length === 16 && g.tiles[9].mold === C.moldStart, 'Sixteen puddles and mold in the middle')
+var a = R.near(17)[0], far = R.near(1)[0]
+plain(g); puddle(g, a, 14); puddle(g, far, 4); g.tiles[9].food = null; g.tiles[9].mold = 48
+me.cells = row([[8, 0], [4, 0], [2, 0], [2, 0], [16, 0]])
+plant([1], far); ok(!g.tiles[far].unit && me.cells[1], 'A far cell is out of reach')
+plant([1, 2, 3], a); ok(!g.tiles[a].unit && me.cells[1], 'A sum that is not enough is refused and not spent')
+plant([0, 0], a); ok(!g.tiles[a].unit, 'One mushroom cannot be counted twice')
+plant([0, 1, 2, 3], a); ok(!g.tiles[a].unit, 'Four do not fit')
+plant([0, 1, 2], a)
+ok(g.tiles[a].owner === 0 && R.number(g, g.tiles[a]) === 14 && !g.tiles[a].food && !me.cells[0] && me.moves === C.moves && me.exact === 1, 'An exact sum takes the cell for free')
+puddle(g, a, 14); me.cells = row([[16, 0]]); plant([0], a)
+ok(R.number(g, g.tiles[a]) === 16 && me.moves === C.moves - 1 && me.exact === 1, 'A bigger sum costs a move and stays whole')
+me.cells = row([[8, 0], [2, 0], [2, 0]]); plant([0], a)
+ok(R.number(g, g.tiles[a]) === 24 && g.tiles[a].unit.items.length === 2, 'An own cell can be strengthened')
+plant([1, 2], a); ok(g.tiles[a].unit.items.length === 2, 'but holds only three')
+ok(R.soil(g).filter(function(t) { return t.food }).length === 15, 'Nutrients never come back')
 
-// --- fights
-clear(g); puddle(g, a, 'grow', 6, 1); g.tiles[a].unit = unit(1, S, 10); me.cells = row([[8, B], [2, B], [16, P]]); me.sent = 0
-store.dispatch('P_PLANT', { cells: [0, 1], tile: a }); ok(g.tiles[a].unit.owner === 1 && me.cells[0], 'An equal sum does not win and is not spent')
-var v = petriAdvice.verdicts(g, 0, [{ v: 16, c: P }]).find(function(x) { return x.tile === a })
-ok(v.text === '16 − 10 = 6', 'The verdict shows the subtraction')
-store.dispatch('P_PLANT', { cells: [2], tile: a })
-ok(g.tiles[a].unit.owner === 0 && g.tiles[a].unit.mass === 6 && me.kills === 1, 'The bigger sum wins and keeps the difference')
-var honest = 0, fights = 0
-;[S, B, P, B | P].forEach(function(x) { [S, B, P, 0].forEach(function(y) { [[4, 2], [6, 4], [16, 14], [32, 10], [50, 48], [100, 6]].forEach(function(m) {
-    fights++
-    var foe = y ? unit(1, y, m[1]) : { id: -2, owner: 2, mask: 0, mass: m[1] }
-    if (petriBattle.fight(petriBattle.muster(unit(0, x, m[0]), foe, { id: 1 }), petriBattle.power(m[0], m[1])).winner === 0) honest++
-}) }) })
-ok(honest === fights, 'The shown fight always ends as the rules say (' + honest + '/' + fights + ')')
+// --- temperature doubles one colour
+g = start(3); me = g.players[0]; plain(g); colony(g, a, 1, [[8, BLUE], [4, 0]]); me.cells = row([[8, YELLOW], [2, 0], [4, 0]])
+ok(R.number(g, g.tiles[a]) === 12 && R.number(g, g.tiles[a], COLD) === 20, 'The number on a cell follows the thermostat')
+me.cells = row([[8, 0], [4, 0]]); plant([0, 1], a); ok(g.tiles[a].owner === 1 && me.cells[0], 'An equal sum does not beat a colony')
+me.cells = row([[8, YELLOW]])
+var v = petriAdvice.verdicts(g, 0, [me.cells[0]]).find(function(x) { return x.tile === a })
+ok(v.text === '16 > 12' && petriAdvice.spell([{ v: 8, c: YELLOW }, { v: 4, c: 0 }], WARM) === '8×2 + 4', 'The verdict and the sum show the doubling')
+store.dispatch('P_HEAT', { mark: COLD }); plant([0], a)
+ok(g.heat === COLD && g.tiles[a].owner === 1 && me.moves === C.moves - 1, 'In the cold the same attack is hopeless')
+store.dispatch('P_HEAT', { mark: WARM }); plant([0], a)
+ok(g.tiles[a].owner === 0 && R.number(g, g.tiles[a]) === 16 && me.kills === 1 && me.moves === C.moves - 3, 'The bigger sum wins and stays whole')
 
 // --- mold
-clear(g); puddle(g, far, 'grow', 12, 2); g.tiles[far].food.life = 1; next()
-ok(g.tiles[far].mold === 12 && !g.tiles[far].food && g.creep.length > 0, 'Nutrients that nobody took turn into mold')
-var to = R.creeping(g)[0].to; g.tiles[to].owner = 0; next()
-ok(g.tiles[to].mold > 0 && g.tiles[to].owner === -1, 'Mold goes where it was reaching and takes the land')
-clear(g); g.tiles[a].mold = 12; me.cells = row([[8, B], [8, S]]); me.sent = 0; var big = R.mother(g, 0).mass
-store.dispatch('P_PLANT', { cells: [0], tile: a }); ok(g.tiles[a].mold === 12, 'A small sum does not dissolve it')
-store.dispatch('P_PLANT', { cells: [0, 1], tile: a })
-ok(!g.tiles[a].mold && g.tiles[a].owner === 0 && R.mother(g, 0).mass === big + C.cleanGrow, 'Dissolved mold becomes land and feeds the mother')
-clear(g); R.soil(g).slice(0, C.moldLimit - 1).forEach(function(t) { t.mold = 4 }); g.creep = R.creep(g, function() { return 0 }); next()
+g = start(4); me = g.players[0]; plain(g); rotten(g, 9, 12); var low = R.near(9)[2]; puddle(g, low, 16)
+ok(R.creep(g, COLD).length === 0 && R.creep(g, WARM).length === 1 && R.creep(g, HOT).length === 2, 'It sleeps in the cold and runs in the heat')
+ok(R.creep(g)[0].to === low, 'It goes to the neighbour with the smallest number')
+colony(g, low, 0, [[4, RED]]); store.dispatch('P_END')
+ok(g.tiles[low].mold === 4 && g.tiles[low].owner === -1 && g.active === 1, 'After a turn it takes the cell together with a weak colony')
+store.dispatch('P_HEAT', { mark: COLD }); var before = R.moldy(g); store.dispatch('P_END'); ok(R.moldy(g) === before, 'In the cold it stays where it is')
+rotten(g, a, 12); me.cells = row([[8, 0], [4, 0]]); plant([0, 1], a)
+ok(!g.tiles[a].mold && g.tiles[a].owner === 0 && me.cleaned === 1 && me.moves === C.moves, 'Mold is dissolved by its number')
+plain(g); puddle(g, 5, 72); store.dispatch('P_HEAT', { mark: WARM }); store.dispatch('P_END'); ok(g.tiles[5].mold === 72, 'When all of it is gone, the biggest puddle goes bad')
+g = start(5); plain(g); R.soil(g).slice(0, C.moldLimit - 1).forEach(function(t) { rotten(g, t.id, 10) }); store.dispatch('P_END')
 ok(g.phase === 'over' && g.winner === 2 && g.cause === 'mold', 'Too much mold beats both')
 
-// --- the shared thermostat
-g = start(5); me = g.players[0]; clear(g); puddle(g, far, 'grow', 12, 2); g.tiles[far].food.life = 1
-ok(R.portion(g, g.tiles[far].food) === 2, 'Room temperature changes nothing')
-store.dispatch('P_HEAT', { by: -1 })
-ok(g.heat === 0 && me.sent === 1 && R.portion(g, g.tiles[far].food) === 1, 'Cold costs an action and makes portions smaller')
-store.dispatch('P_HEAT', { by: -1 }); ok(g.heat === 0 && me.sent === 1, 'There is nothing colder')
-next(); ok(g.tiles[far].food && g.tiles[far].food.life === 1 && g.heat === 1, 'In the cold nothing rots, and after a circle it is warm again')
-g.tiles[far].food.life = 2; store.dispatch('P_HEAT', { by: 1 }); ok(R.portion(g, g.tiles[far].food) === 3, 'Heat makes portions bigger')
-next(); ok(g.tiles[far].mold === 12, 'and rots them twice as fast')
-g = start(4); g.round = C.maxRounds; g.active = 1; R.mother(g, 1).mass = 5
-store.dispatch('P_END')
-ok(g.phase === 'over' && g.winner === 1 && g.cause === 'time' && g.log.length > 1, 'After the last round the bigger mother wins')
-require(path.join(src, 'petri/journal.js'))
-ok(petriJournal.chart(g, ['a', 'b']).indexOf('NaN') < 0, 'The journal draws any match')
+// --- the end
+g = start(6); plain(g); me = g.players[0]
+R.soil(g).filter(function(t) { return t.id !== a }).slice(-(C.goal - 1)).forEach(function(t) { colony(g, t.id, 0, [[8, 0]]) }); puddle(g, a, 16); me.cells = row([[16, 0]]); plant([0], a)
+ok(g.phase === 'over' && g.winner === 0 && g.cause === 'land', 'The goal ends the match at once')
+g = start(6); plain(g); g.round = C.maxRounds; g.active = 1; g.heat = COLD; colony(g, a, 1, [[8, 0]]); store.dispatch('P_END')
+ok(g.phase === 'over' && g.winner === 1 && g.cause === 'time' && g.log.length > 1, 'After the last round more cells win')
+g = start(6); g.heat = COLD; store.dispatch('P_END'); ok(g.players[1].moves === C.opening[1] && g.players[0].moves === 0, 'The second player gets a longer opening')
+store.dispatch('P_END'); store.dispatch('P_END'); ok(g.players[1].moves === C.moves && g.round === 2, 'and then everybody has the same')
+g.players[1].moves = 0; var still = JSON.stringify(g); store.dispatch('P_SLIDE', { dir: 'left' }); store.dispatch('P_HEAT', { mark: HOT }); store.dispatch('P_WARM', { mark: HOT }); plant([0], a)
+ok(JSON.stringify(store.state.petri) === still, 'Without moves nothing can be done')
 
-// --- matches; `habit` breaks one habit of the second bot to see whether the decision matters
+// --- the arena tells the truth
+var honest = 0, fights = 0
+;[BLUE, RED, YELLOW, 0].forEach(function(x) { [BLUE, RED, YELLOW, 0].forEach(function(y) { [COLD, WARM, HOT].forEach(function(heat) { [[[8], [2]], [[8, 8], [8, 4]], [[16, 4, 2], [8, 8, 4]], [[32], [8, 8, 8]], [[32, 32, 16], [32, 32, 8]], [[64, 2], [2]]].forEach(function(m) {
+    function side(list, c) { return list.map(function(n, i) { return { v: n, c: i ? 0 : c } }) }
+    var one = side(m[0], x), two = side(m[1], y), p = R.total(one, heat), q = R.total(two, heat)
+    if (p <= q) return
+    fights++
+    if (petriBattle.fight(petriBattle.muster(0, one, 1, two, heat), petriBattle.power(p, q)).winner === 0) honest++
+}) }) }) })
+ok(honest === fights && fights > 150, 'The shown fight always ends as the rules say (' + honest + '/' + fights + ')')
+
+// --- architecture
+fs.readdirSync(path.join(src, 'petri')).filter(function(f) { return /\.js$/.test(f) }).forEach(function(f) {
+    var text = fs.readFileSync(path.join(src, 'petri', f), 'utf8')
+    ok(text.indexOf('Math.random') < 0 && !/^\s*(import|export)\s/m.test(text) && (f === 'main.js' || text.indexOf('Date.now') < 0), f + ': no random, no modules, no clock')
+})
+
+// --- matches; `habit` breaks one habit of one bot to see whether the decision matters
 function play(seed, side, habit) {
-    start(seed)
+    fresh(seed)
     var guard = 0
-    while (store.state.petri.phase === 'play' && guard++ < 6000) { var st = store.state.petri, a = petriBot.choose(st, st.active === side ? habit : null); store.dispatch(a.type, a) }
+    while (store.state.petri.phase === 'play' && guard++ < 6000) {
+        var st = store.state.petri, mine = side === 2 || st.active === side, a = petriBot.choose(st, mine ? habit : null), was = st.eventId
+        if (mine && habit && habit.push && a.type === 'P_SLIDE') a = { type: 'P_SLIDE', dir: habit.push(st.players[st.active].cells, guard) }
+        store.dispatch(a.type, a)
+        if (store.state.petri.eventId === was && a.type !== 'P_END') { idle++; break }
+        if (petriAdvice.next(store.state.petri, st.active).text === undefined) idle++
+    }
     return store.state.petri
 }
-var matches = Number(process.argv[2]) || 120, wins = [0, 0, 0, 0], rounds = [], causes = {}, stuck = 0, hybrids = 0
+function able(cells) { return D.DIRS.filter(function(d) { return !cells.some(Boolean) || D.slide(cells, d, 0).changed || D.jammed(cells) }) }
+function anyhow(cells, n) { var list = able(cells); return list[n * 7 % list.length] }
+function apart(cells) { return able(cells).sort(function(a, b) { return D.slide(cells, a, 0).merges.length - D.slide(cells, b, 0).merges.length })[0] }
+var matches = Number(process.argv[2]) || 200, wins = [0, 0, 0, 0], rounds = [], causes = {}, stuck = 0, idle = 0, heats = [0, 0, 0]
 for (var seed = 1; seed <= matches; seed++) {
     g = play(seed)
     if (g.phase !== 'over') { stuck++; continue }
     wins[g.winner < 0 ? 3 : g.winner]++
-    rounds.push(g.round); causes[g.cause] = (causes[g.cause] || 0) + 1
-    if (Math.max(g.players[0].best, g.players[1].best) >= 64) hybrids++
+    rounds.push(g.round); causes[g.cause] = (causes[g.cause] || 0) + 1; heats[g.heat]++
     if (seed <= 10) {
+        ok(petriJournal.chart(g, ['a', 'b']).indexOf('NaN') < 0, 'The journal draws match ' + seed)
         var end = JSON.stringify(g), history = JSON.parse(JSON.stringify(store.history))
         store.clearAll(); store.resetState(seed); petriSystem.init()
         history.forEach(function(h) { store.dispatch(h.type, h.payload) })
         ok(JSON.stringify(store.state.petri) === end, 'Replay is identical, seed ' + seed)
     }
 }
-ok(stuck === 0, 'Every match ends (' + stuck + ' stuck)')
+ok(stuck === 0 && idle === 0, 'Every match ends and the bot never wastes an action (' + stuck + ' stuck, ' + idle + ' idle)')
+ok(Math.abs(wins[0] - wins[1]) < matches * 0.2, 'The first and the second player are close (' + wins.join('/') + ')')
+ok(heats.every(function(n) { return n > matches * 0.08 }), 'All three temperatures are in use (' + heats.join('/') + ')')
 rounds.sort(function(a, b) { return a - b })
-console.log('matches', matches, 'wins first/second/mold/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes), 'with 64+', hybrids)
-;[['never merges', { lazy: 1 }, 0.7], ['never fights', { calm: 1 }, 0.7], ['takes only the spores', { only: 'rolls' }, 0.9], ['sits anywhere', { greedy: 1 }, 0.7], ['never touches the shared thermostat', { stiff: 1 }, 0.5], ['is the beginner rival', { greedy: 1, sloppy: 1 }, 0.7]].forEach(function(x) {
-    var won = 0, n = Math.min(40, matches)
-    for (var i = 1; i <= n; i++) if (play(i, i % 2, x[1]).winner === 1 - i % 2) won++
-    console.log('  a rival that ' + x[0] + ' loses ' + won + ' of ' + n)
-    ok(won > n * x[2], 'The decision matters: a rival that ' + x[0])
+console.log('matches', matches, 'wins first/second/mold/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes))
+;[['never fights', { calm: 1 }, 0.7], ['never touches the shared thermostat', { stiff: 1 }, 0.7], ['plants anywhere', { wild: 1 }, 0.7], ['avoids fusing in the own dish', { push: apart }, 0.6], ['pushes the own dish anyhow', { push: anyhow }, 0.5], ['never touches the own thermostat', { tepid: 1 }, -1], ['ignores exact sums', { blunt: 1 }, -1], ['ignores mold', { dirty: 1 }, 0], ['is the first rival of a newcomer', { wild: 1, stiff: 1 }, 0.7]].forEach(function(x) {
+    var won = 0, lost = 0
+    for (var i = 1; i <= matches; i++) { var w = play(i, i % 2, x[1]).winner; if (w === 1 - i % 2) won++; else if (w === i % 2) lost++ }
+    console.log('  a bot that ' + x[0] + ' wins ' + lost + ', loses ' + won + ', neither ' + (matches - won - lost))
+    // An exact sum is a pleasant bonus and yellow is as good as any other colour: measured, not required.
+    if (x[2] >= 0) ok(won > lost && won > matches * x[2], 'The decision matters: a bot that ' + x[0])
 })
+var eaten = 0
+for (seed = 1; seed <= matches; seed++) if (play(seed, 2, { dirty: 1 }).winner === 2) eaten++
+console.log('  both ignore mold: it wins ' + eaten + ' of ' + matches)
+ok(eaten > matches * 0.5, 'Mold wins when nobody cares')
 console.log(passed + ' passed, ' + failed + ' failed')
 process.exit(failed ? 1 : 0)

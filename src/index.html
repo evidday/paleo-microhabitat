@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=25">
+<link rel="stylesheet" href="petri/style.css?v=26">
 </head>
 <body>
 <section id="setup">
@@ -21,19 +21,19 @@
     <defs>
       <linearGradient id="w1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2301f"/><stop offset="1" stop-color="#ffb199"/></linearGradient>
       <linearGradient id="w2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffc917"/><stop offset="1" stop-color="#fff1b8"/></linearGradient>
-      <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5a35f0"/><stop offset="1" stop-color="#c3b6ff"/></linearGradient>
-      <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#17bfe6"/><stop offset="1" stop-color="#c8f3ff"/></linearGradient>
+      <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2468ff"/><stop offset="1" stop-color="#b5cbff"/></linearGradient>
+      <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2301f"/><stop offset="1" stop-color="#ffb199"/></linearGradient>
     </defs>
     <circle cx="280" cy="292" r="262" fill="#8d9797" opacity=".3"/>
     <circle cx="280" cy="280" r="262" fill="#eef0ef" stroke="#fff" stroke-width="10"/>
     <circle cx="280" cy="280" r="240" fill="#e2e5e3" stroke="#b9c2c2" stroke-width="2"/>
     <path d="M280 40a240 240 0 0 0-120 448c20-60 90-70 80-130s60-70 30-130 30-110 10-188Z" fill="url(#w1)" opacity=".85"/>
     <path d="M280 40a240 240 0 0 1 132 440c-30-40-40-100-100-110s-20-80-30-130 18-120-2-200Z" fill="url(#c1)" opacity=".85"/>
-    <g fill="#16191b"><circle cx="278" cy="300" r="46"/><circle cx="236" cy="272" r="17"/><circle cx="318" cy="262" r="20"/><circle cx="326" cy="330" r="15"/><circle cx="246" cy="344" r="19"/><circle cx="282" cy="240" r="13"/></g>
+    <g fill="#4d7a1c"><circle cx="278" cy="300" r="46"/><circle cx="236" cy="272" r="17"/><circle cx="318" cy="262" r="20"/><circle cx="326" cy="330" r="15"/><circle cx="246" cy="344" r="19"/><circle cx="282" cy="240" r="13"/></g>
     <g fill="#f3f6f2"><ellipse cx="264" cy="298" rx="11" ry="8"/><ellipse cx="294" cy="298" rx="11" ry="8"/></g>
     <g fill="#16191b"><circle cx="266" cy="300" r="4"/><circle cx="292" cy="300" r="4"/></g>
     <path d="M140 250v-60h50v60Z" fill="#fff4e2"/><path d="M98 198c0-84 134-84 134 0Z" fill="url(#w2)"/><circle cx="154" cy="222" r="9" fill="#fff"/><circle cx="177" cy="222" r="9" fill="#fff"/><circle cx="156" cy="224" r="4"/><circle cx="175" cy="224" r="4"/>
-    <path d="M372 250v-60h50v60Z" fill="#fff4e2"/><path d="M336 198 397 84l61 114Z" fill="url(#c2)"/><circle cx="386" cy="222" r="9" fill="#fff"/><circle cx="409" cy="222" r="9" fill="#fff"/><circle cx="388" cy="224" r="4"/><circle cx="407" cy="224" r="4"/>
+    <path d="M372 250v-60h50v60Z" fill="#4a4c55"/><path d="M336 198 397 84l61 114Z" fill="url(#c2)"/><circle cx="386" cy="222" r="9" fill="#fff"/><circle cx="409" cy="222" r="9" fill="#fff"/><circle cx="388" cy="224" r="4"/><circle cx="407" cy="224" r="4"/>
   </svg>
 </section>
 
@@ -45,9 +45,8 @@
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
   <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <div id="climate" role="group" aria-label="Температура общей чашки"><button type="button" id="cooler" aria-label="Охладить общую чашку">−</button><output id="degrees"></output><button type="button" id="warmer" aria-label="Нагреть общую чашку">+</button></div>
-  <div id="rolls"><div id="own-heat" role="group" aria-label="Температура твоей чашки"></div><button type="button" id="roll">Ролл <b id="roll-price"></b></button></div>
-  <button type="button" id="end"><span class="two"><span id="end-text"></span><small id="end-more"></small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+  <div id="climate" class="dial" role="group" aria-label="Градусник общей чашки"></div>
+  <div id="own-heat" class="dial" role="group" aria-label="Градусник твоей чашки"></div>
   <div class="sr">
     <p id="status" role="status"></p>
     <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
@@ -55,17 +54,15 @@
 </main>
 
 <dialog id="rules" closedby="any" aria-labelledby="rules-title">
-  <h2 id="rules-title">Как вырастить грибницу</h2>
+  <h2 id="rules-title" tabindex="-1" autofocus>Как занять чашку</h2>
   <ul>
-    <li><b>Цель:</b> вырастить свою грибницу до 30 раньше соседа.</li>
-    <li><b>Своя чашка.</b> Ролл даёт три случайных гриба. Сдвигай их сколько хочешь: одинаковые по цвету и числу срастаются. Кто ходит вторым, начинает с двумя лишними роллами.</li>
-    <li><b>Общая чашка.</b> В лужице питания написано число. Выбери до трёх грибов с такой суммой и посади колонию рядом со своей землёй.</li>
-    <li><b>Питание.</b> Если колония устоит до твоего хода, она всё впитает. Сколько зелёных капель, на столько вырастет грибница. Золотые споры дают роллы.</li>
-    <li><b>Ровная сумма</b> удваивает порцию. <b>Три разных цвета</b> в колонии дают ещё ролл.</li>
-    <li><b>За ход два действия:</b> посадить колонию или сдвинуть градусник общей чашки.</li>
-    <li><b>Градусы.</b> В своей чашке каждый штамм любит свою температуру и растёт чаще. В общей чашке в жару капель больше, но плесень вдвое быстрее, а на холоде плесень спит и капель меньше. Через круг снова 25°.</li>
-    <li><b>Драка.</b> Бо́льшая сумма побеждает, остаётся разница: 16 − 10 = 6.</li>
-    <li><b>Плесень.</b> Питание тухнет за три раунда, и чёрная плесень расползается. Восемь клеток, и она победила обоих. Раствори её такой же или большей суммой: грибница вырастет на 2.</li>
+    <li><b>Цель:</b> занять 8 клеток общей чашки раньше соседа. После 12 раундов побеждает тот, у кого клеток больше.</li>
+    <li><b>Ход.</b> Точки на ободе твоей чашки показывают, сколько ходов осталось. Сдвиг, посадка и поворот градусника стоят по одному.</li>
+    <li><b>Своя чашка.</b> Сдвигай её: одинаковые числа срастаются, и вырастает новый гриб. Каждое сращивание рассыпает споры: ещё два гриба. Градусник под чашкой красит сросшихся: 10° в синий, 25° в жёлтый, 40° в красный.</li>
+    <li><b>Общая чашка.</b> Собери до трёх грибов на число клетки и посади их рядом со своей землёй. Собрал ровно: ход бесплатный.</li>
+    <li><b>Чужую клетку</b> можно отнять, если собрать больше её числа. Твоя сумма останется её защитой.</li>
+    <li><b>Общий градусник</b> удваивает силу своего цвета у всех, и в нападении, и в защите. При 40° красная 8 считается за 16.</li>
+    <li><b>Плесень</b> после каждого хода занимает соседнюю клетку с самым маленьким числом, чужую или твою. Эта клетка мигает зелёным. При 40° плесень берёт две клетки, при 10° спит. Займёт восемь и победит обоих. Собери её число, чтобы растворить.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -83,32 +80,32 @@
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=25"></script>
-<script src="config/colony.js?v=25"></script>
-<script src="config/scene.js?v=25"></script>
-<script src="ui/lowPolyGL.js?v=25"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=25"></script>
-<script src="nursery/config.js?v=25"></script>
-<script src="nursery/icons.js?v=25"></script>
-<script src="nursery/music.js?v=25"></script>
-<script src="petri/config.js?v=25"></script>
-<script src="petri/dish.js?v=25"></script>
-<script src="petri/rules.js?v=25"></script>
-<script src="petri/battle.js?v=25"></script>
-<script src="petri/system.js?v=25"></script>
-<script src="petri/advice.js?v=25"></script>
-<script src="petri/bot.js?v=25"></script>
-<script src="petri/fluid.js?v=25"></script>
-<script src="petri/gl.js?v=25"></script>
-<script src="petri/models.js?v=25"></script>
-<script src="petri/sound.js?v=25"></script>
-<script src="petri/mascot.js?v=25"></script>
-<script src="petri/arena.js?v=25"></script>
-<script src="petri/table.js?v=25"></script>
-<script src="petri/view.js?v=25"></script>
-<script src="petri/room.js?v=25"></script>
-<script src="petri/journal.js?v=25"></script>
-<script src="petri/ui.js?v=25"></script>
-<script src="petri/main.js?v=25"></script>
+<script src="store/store.js?v=26"></script>
+<script src="config/colony.js?v=26"></script>
+<script src="config/scene.js?v=26"></script>
+<script src="ui/lowPolyGL.js?v=26"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=26"></script>
+<script src="nursery/config.js?v=26"></script>
+<script src="nursery/icons.js?v=26"></script>
+<script src="nursery/music.js?v=26"></script>
+<script src="petri/config.js?v=26"></script>
+<script src="petri/dish.js?v=26"></script>
+<script src="petri/rules.js?v=26"></script>
+<script src="petri/battle.js?v=26"></script>
+<script src="petri/system.js?v=26"></script>
+<script src="petri/advice.js?v=26"></script>
+<script src="petri/bot.js?v=26"></script>
+<script src="petri/fluid.js?v=26"></script>
+<script src="petri/gl.js?v=26"></script>
+<script src="petri/models.js?v=26"></script>
+<script src="petri/sound.js?v=26"></script>
+<script src="petri/mascot.js?v=26"></script>
+<script src="petri/arena.js?v=26"></script>
+<script src="petri/table.js?v=26"></script>
+<script src="petri/view.js?v=26"></script>
+<script src="petri/room.js?v=26"></script>
+<script src="petri/journal.js?v=26"></script>
+<script src="petri/ui.js?v=26"></script>
+<script src="petri/main.js?v=26"></script>
 </body>
 </html>

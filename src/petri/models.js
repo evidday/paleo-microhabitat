@@ -2,16 +2,16 @@
 ;(function() {
     'use strict'
     var C = petriConfig, Geometry = lowPolyGL.Geometry
-    var GREY = [[0.62, 0.64, 0.63], [0.82, 0.83, 0.82]]
+    var GREY = [[0.4, 0.43, 0.45], [0.64, 0.67, 0.68]]
     var AGAR = [[0.86, 0.87, 0.86], [0.92, 0.925, 0.915]]
-    var MOLD = [[0.1, 0.11, 0.12], [0.2, 0.2, 0.22]]
+    var MOLD = [[0.26, 0.4, 0.09], [0.42, 0.56, 0.2]], SKIN = [[1, 0.96, 0.88], [0.37, 0.38, 0.44]]   // light bodies against dark ones
 
     function rgb(hex) { return lowPolyGL.rgb(hex) }
     function mix(a, b, k) { return a.map(function(v, i) { return v + (b[i] - v) * k }) }
 
-    // Every mushroom owns a gradient: one primary colour, or all parents of a hybrid.
+    // Every mushroom owns a gradient of its colour. The colour is the same for both sides.
     function stops(side, mask) {
-        var list = petriDish.bits(mask).map(function(b) { return rgb(C.palette[side][b]) })
+        var list = petriDish.bits(mask).map(function(b) { return rgb(C.palette[b]) })
         if (!list.length) return GREY
         return list.length > 1 ? list : [list[0], mix(list[0], [1, 1, 1], 0.5)]
     }
@@ -22,9 +22,8 @@
     function tileTint(owner, mask) {
         if (owner === 2) return MOLD
         if (owner < 0) return AGAR
-        if (!mask) return [mix(rgb(C.palette[owner][owner ? 4 : 8]), [0.8, 0.8, 0.8], 0.55), mix(rgb(C.palette[owner][owner ? 1 : 1]), [0.85, 0.85, 0.85], 0.55)]
-        var s = stops(owner, mask)
-        return petriDish.bits(mask).length > 1 ? [s[0], s[s.length - 1]] : [s[0], mix(s[0], [1, 1, 1], 0.32)]
+        var s = stops(owner, mask), shade = owner ? [0.12, 0.13, 0.16] : [1, 1, 1]
+        return [mix(s[0], shade, owner ? 0.45 : 0.12), mix(s[0], shade, 0.32)]
     }
 
     function push(geo, p, n, c) { geo.data.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2]) }
@@ -141,10 +140,10 @@
     function mushroom(side, mask, value, mood) {
         var geo = new Geometry(), bits = petriDish.bits(mask), kind = bits[0] || 0, colours = stops(side, mask)
         var young = value < 8, stem = young ? 0.42 : 0.6, dull = !mask
-        var skin = dull ? [0.8, 0.81, 0.79] : [1, 0.96, 0.88], ink = [0.13, 0.12, 0.16], low = colours[colours.length - 1]
+        var skin = dull ? mix(SKIN[side], [0.93, 0.94, 0.93], side ? 0.15 : 0.8) : SKIN[side], ink = [0.13, 0.12, 0.16], low = colours[colours.length - 1]
         var flesh = dull ? skin : mix(skin, colours[0], 0.3)
         lathe(geo, [[0.02, 0], [0.31, 0], [0.36, 0.1], [0.34, 0.3], [0.29, stem], [0.24, stem + 0.08]], function(k) {
-            return mix(mix(flesh, dull ? [0.6, 0.62, 0.61] : colours[0], 0.4), flesh, Math.min(1, k * 1.9))
+            return mix(mix(flesh, dull ? mix(skin, [0.3, 0.32, 0.32], 0.5) : colours[0], 0.4), flesh, Math.min(1, k * 1.9))
         }, null, 22)
         var tilt = value === 2 ? 0.78 : 1
         lathe(geo, capProfile(kind).map(function(p) { return [p[0] * tilt, p[1] * (young ? 0.95 : 1) + stem] }), function(k) {
@@ -176,7 +175,7 @@
     }
 
     function mother(side) {
-        var geo = new Geometry(), p = C.palette[side], a = rgb(p[side ? 2 : 2]), b = rgb(p[side ? 1 : 1]), skin = [1, 0.96, 0.88]
+        var geo = new Geometry(), a = side ? [0.12, 0.13, 0.16] : [0.99, 0.99, 0.98], b = side ? [0.34, 0.36, 0.42] : [0.78, 0.81, 0.83], skin = SKIN[side], dot = side ? [0.95, 0.96, 0.96] : [0.16, 0.18, 0.2]
         for (var r = 0; r < 9; r++) {
             var an = r / 9 * Math.PI * 2
             geo.branch([Math.cos(an) * 0.2, 0.1, Math.sin(an) * 0.2], [Math.cos(an) * 0.82, 0.02, Math.sin(an) * 0.82], 0.05, mix(skin, b, 0.4))
@@ -185,7 +184,7 @@
             var s = m[2], at = [m[0], 0, m[1]]
             lathe(geo, [[0.02, 0], [0.34 * s, 0], [0.26 * s, 0.4 * s], [0.22 * s, 0.75 * s]], function(k) { return mix(mix(skin, b, 0.4), skin, k) }, at, 18)
             lathe(geo, capProfile(C.SHIELD).map(function(q) { return [q[0] * s * 1.05, q[1] * s * 1.35 + 0.68 * s] }), function(k) { return mix(b, a, Math.max(0, k * 1.2 - 0.2)) }, at)
-            for (var d = 0; d < 5; d++) ball(geo, m[0] + Math.cos(d * 1.3 + 0.4) * 0.36 * s, (0.68 + 0.4) * s, m[1] + Math.sin(d * 1.3 + 0.4) * 0.36 * s, 0.08 * s, 0.05 * s, 0.08 * s, [1, 1, 1], 5)
+            for (var d = 0; d < 5; d++) ball(geo, m[0] + Math.cos(d * 1.3 + 0.4) * 0.36 * s, (0.68 + 0.4) * s, m[1] + Math.sin(d * 1.3 + 0.4) * 0.36 * s, 0.08 * s, 0.05 * s, 0.08 * s, dot, 5)
         })
         ;[-1, 1].forEach(function(s) {
             ball(geo, s * 0.13, 0.44, 0.25, 0.11, 0.13, 0.08, [1, 1, 1], 7)
@@ -195,11 +194,11 @@
     }
 
     function mold() {
-        var geo = new Geometry(), dark = [0.09, 0.1, 0.11], edge = [0.28, 0.27, 0.32]
+        var geo = new Geometry(), dark = [0.2, 0.32, 0.07], edge = [0.5, 0.64, 0.26]
         ball(geo, 0, 0.12, 0, 0.62, 0.24, 0.56, function(k) { return mix(edge, dark, k) })
         for (var i = 0; i < 15; i++) {
             var a = i * 2.4, r = 0.1 + 0.45 * Math.sqrt(i / 15), h = 0.5 + ((i * 7) % 5) * 0.11 - r * 0.35, x = Math.cos(a) * r, z = Math.sin(a) * r * 0.9
-            geo.branch([x * 0.7, 0.1, z * 0.7], [x * 1.15, h, z * 1.15], 0.018, '#4a4950')
+            geo.branch([x * 0.7, 0.1, z * 0.7], [x * 1.15, h, z * 1.15], 0.018, '#6b7f45')
             ball(geo, x * 1.15, h, z * 1.15, 0.095, 0.095, 0.095, function(k) { return mix(dark, edge, k * 0.7) }, 6)
         }
         ;[-1, 1].forEach(function(s) { ball(geo, s * 0.15, 0.26, 0.52, 0.1, 0.06, 0.05, [0.93, 0.95, 0.9], 6); ball(geo, s * 0.14, 0.25, 0.565, 0.035, 0.045, 0.02, dark, 5) })

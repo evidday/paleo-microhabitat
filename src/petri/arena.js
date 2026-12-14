@@ -25,7 +25,7 @@
             tints: main.map(function(x) { return tint(x.owner, x.mask) }), owners: main.map(function(x) { return x.owner })
         }
         show.length = (fight.frames.length - 1) * C.battle.step * 1000
-        // Sides stay where the board has them: warm on the left, cool on the right.
+        // Light ones always stand on the left, dark ones on the right.
         show.flip = main[0].owner === 1 || main[1].owner === 0
         if (show.flip) fight.frames.forEach(function(f) { f.army.forEach(function(p) { p.x = -p.x }) })
         // The very last loser gets the best exit.
@@ -134,7 +134,7 @@
         })
     }
 
-    // Strength of both sides; below the winner stands the reason.
+    // Strength of both sides: the loser melts to nothing, the winner keeps everything. Below the winner stands the reason.
     function drawForces(ctx, canvas, rect, total, start, finished) {
         var ratio = canvas.width / (rect.width || 1), top = gl.project([0, 0, -R]), side = gl.project([R, 0, 0]), wide = rect.width > rect.height * 1.1
         var big = Math.max(34, Math.min(72, rect.height * 0.09)), small = Math.max(18, big * 0.46)
@@ -145,15 +145,14 @@
         ctx.textBaseline = 'middle'
         ;[0, 1].forEach(function(s) {
             var f = show.force[s], right = s !== +show.flip, mold = show.owners[s] === 2, half = (rect.width - (side.x - rect.width / 2) * 2) / 4
-            var won = finished && s === show.fight.winner, gone = Math.max(0, show.force[1 - s].own - Math.ceil(show.force[1 - s].own * total[1 - s] / Math.max(0.01, start[1 - s])))
-            var lines = won ? [f.own + ' − ' + show.force[1 - s].own + ' = ' + f.left] : mold ? ['плесень'] : []
+            var won = finished && s === show.fight.winner
+            var lines = won ? [f.own + ' > ' + show.force[1 - s].own] : mold ? ['плесень'] : []
             var x = wide ? (right ? rect.width - Math.max(70, half) : Math.max(70, half)) : rect.width * (right ? 0.75 : 0.25)
             var y = wide ? rect.height * 0.4 : Math.max(big, top.y - big - lines.length * small * 1.35 - 12)
             ctx.globalAlpha = finished && !won ? 0.3 : 1
-            ctx.fillStyle = mold ? '#111416' : show.owners[s] ? '#3a44ee' : '#d9200f'
+            ctx.fillStyle = mold ? '#3d6114' : '#20262a'
             ctx.font = '400 ' + big * (won && !reduced ? 1.15 : 1) + 'px Russo, sans-serif'
-            // A fight is a subtraction: the loser melts to nothing, the winner loses exactly as much.
-            ctx.fillText(String(s === show.fight.winner ? (finished ? f.left : Math.max(f.left, f.own - gone)) : Math.ceil(f.own * total[s] / Math.max(0.01, start[s]))), x, y)
+            ctx.fillText(String(s === show.fight.winner ? f.own : Math.ceil(f.own * total[s] / Math.max(0.01, start[s]))), x, y)
             ctx.font = '400 ' + small + 'px Russo, sans-serif'
             ctx.fillStyle = '#4a5559'
             lines.forEach(function(l, i) { var wing = ctx.measureText(l).width / 2 + 8; ctx.fillText(l, Math.max(wing, Math.min(rect.width - wing, x)), y + big * 0.85 + i * small * 1.35) })
