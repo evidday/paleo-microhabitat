@@ -172,7 +172,7 @@
             else if (t.unit) token(ctx, n, at.x, at.y, r, FILL[t.owner], TEXT[t.owner], t.owner ? '#fff' : INK, 1)
             else token(ctx, n, at.x, at.y, r, '#fff6e6', INK, v.open(t) ? INK : '#b9a88c', v.open(t) ? 1 : 0.85)
             // In the cold mold snores.
-            if (t.mold && !C.pace[v.game.heat]) for (var z = 0; z < 2; z++) {
+            if (t.mold && (!C.pace[v.game.heat] || v.game.round < C.moldFrom)) for (var z = 0; z < 2; z++) {
                 var q = reduced ? 0.5 : (v.now / 2200 + z * 0.5 + t.id * 0.13) % 1
                 at = gl.project([p.x + 0.45 + q * 0.5, 0.9 + q * 1.1, p.z - 0.3])
                 ctx.globalAlpha = Math.sin(q * Math.PI); ctx.font = '400 ' + px * (0.8 + q * 0.6) + 'px Russo, sans-serif'; ctx.fillStyle = INK; ctx.fillText('z', at.x, at.y); ctx.globalAlpha = 1

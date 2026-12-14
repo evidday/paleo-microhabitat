@@ -25,8 +25,7 @@
     // One sensible thing to do now, in words and as a gesture. `quiz` is the same without the answer.
     function next(g, p) {
         var pl = g.players[p], a = petriBot.choose(g)
-        if (a.type === 'P_HEAT') return { kind: 'heat', mark: a.mark, text: 'Поставь общую чашку на ' + C.degrees[a.mark] + '°: ' + HUE[a.mark] + ' станут вдвое сильнее' }
-        if (a.type === 'P_WARM') return { kind: 'warm', mark: a.mark, text: 'Поставь свою чашку на ' + C.degrees[a.mark] + '°: сросшиеся станут ' + DYE[a.mark] }
+        if (a.type === 'P_WARM') return { kind: 'warm', mark: a.mark, text: ['Остуди чашку до 10°: новых грибов мало, зато крупные', 'Поставь чашку на 25°: грибы пойдут ровно', 'Нагрей чашку до 40°: грибы полезут толпой'][a.mark] }
         if (a.type === 'P_SLIDE') return { kind: 'slide', dir: a.dir, text: 'Сдвинь свою чашку: чем больше сращиваний, тем больше новых грибов', quiz: 'Сдвигай чашку: чем больше сращиваний, тем лучше' }
         if (a.type !== 'P_PLANT') return { kind: 'end', text: '' }
         var t = g.tiles[a.tile], list = a.cells.map(function(i) { return pl.cells[i] }), what = R.deed(g, p, list, t), n = R.number(g, t)

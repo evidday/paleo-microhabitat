@@ -16,13 +16,17 @@
 
         // --- moves: the only currency. A push, a turn of a thermostat and a planting cost one each ---
         moves: 4,
-        opening: [2, 7],         // moves of both scientists in the first round: whoever starts later gets more
+        opening: [2, 6],         // moves of both scientists in the first round: whoever starts later gets more
 
         // --- my dish: 2048 ---
         dishSize: 4,
-        odds: [[70, 2], [95, 4], [100, 8]],   // cumulative % and the number of the mushroom that sprouts after a push
-        sprouts: 1,              // newborns after every push
-        spores: 2,               // and for every fusion in it: this is why good pushes matter
+        // Cumulative % and the number of a newborn, for every mark: cold ones are rare but big, hot ones are many but small.
+        odds: [[[40, 2], [80, 4], [100, 8]], [[70, 2], [95, 4], [100, 8]], [[95, 2], [100, 4]]],
+        // Growth at every mark of the own thermostat: newborns after a push and for every fusion in it.
+        // Cold: nothing sprouts by itself. Heat: a lot, but at the end of the turn a hot dish that is too full loses its biggest mushrooms.
+        grow: [[1, 1], [3, 1], [3, 2]],
+        crowd: 8,                // a hot dish may hold so many: a half
+        spoil: 4,                // how many of the biggest ones go bad otherwise
         maxValue: 512,
 
         // --- shared dish: 17 free cells between two mothers ---
@@ -36,6 +40,7 @@
         // --- mold starts in the middle and always takes the neighbour with the smallest number ---
         moldStart: 64,
         pace: [0, 1, 2],         // cells after every turn at every mark of the shared thermostat
+        moldFrom: 3,             // it wakes up in this round: time to settle down
         moldLimit: 8,            // the same number as for the players
 
         battle: {

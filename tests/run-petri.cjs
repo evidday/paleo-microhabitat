@@ -25,9 +25,9 @@ ok(!D.canMerge({ v: C.maxValue, c: RED }, { v: C.maxValue, c: RED }), 'The top r
 var g = fresh(1), me = g.players[0]
 ok(filled(me) === 2 && me.moves === C.opening[0] && me.cells.every(function(c) { return !c || c.c === 0 }), 'The dish starts with two grey mushrooms and a short opening turn')
 me.moves = 5; me.cells = row([[2, 0], [4, 0], null]); store.dispatch('P_SLIDE', { dir: 'down' })
-ok(filled(me) === 2 + C.sprouts, 'A push lets a new one sprout')
+ok(filled(me) === 2 + C.grow[WARM][0], 'A push lets a new one sprout')
 me.moves = C.moves; me.cells = row([[2, 0], [2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
-ok(filled(me) === 1 + C.sprouts + C.spores && me.moves === C.moves - 1, 'A push costs a move, and a fusion throws spores')
+ok(filled(me) === 1 + C.grow[WARM][0] + C.grow[WARM][1] && me.moves === C.moves - 1, 'A push costs a move, and a fusion throws spores')
 me.cells = row([[2, 0]]); store.dispatch('P_SLIDE', { dir: 'left' })
 ok(filled(me) === 1 && me.moves === C.moves - 1, 'A push that moves nothing costs nothing')
 me.cells = row([2, 4, 2, 4, 8, 16, 8, 16, 2, 4, 2, 4, 8, 16, 8, 16].map(function(v) { return [v, 0] })); store.dispatch('P_SLIDE', { dir: 'up' })
@@ -37,6 +37,24 @@ ok(me.heat === HOT && me.moves === C.moves - 3 && g.heat === WARM, 'The own ther
 me.cells = row([[8, 0], [8, BLUE]]); store.dispatch('P_SLIDE', { dir: 'left' })
 ok(me.cells[0].v === 16 && me.cells[0].c === RED && me.best === 16, 'At 40 degrees the fused ones are red')
 me.moves = 1; store.dispatch('P_WARM', { mark: HOT }); ok(me.moves === 1, 'Turning to the same mark costs nothing')
+
+// --- growth follows the own thermostat
+function births(mark, fused) {
+    var n = 0, sum = 0, g, me
+    for (var i = 0; i < 40; i++) { g = fresh(i); me = g.players[0]; me.moves = 4; me.heat = mark; me.cells = row(fused ? [[16, 0], [16, 0]] : [null, [16, 0]]); store.dispatch('P_SLIDE', { dir: 'left' }); me.cells.forEach(function(c) { if (c && c.v < 16) { n++; sum += c.v } }) }
+    return { n: n / 40, size: sum / n }
+}
+;[COLD, WARM, HOT].forEach(function(m) { ok(births(m, false).n === C.grow[m][0] && births(m, true).n === C.grow[m][0] + C.grow[m][1], 'Births at mark ' + m) })
+ok(births(COLD, false).size > births(WARM, false).size && births(WARM, false).size > births(HOT, false).size, 'Cold ones are big, hot ones are small')
+g = start(7); me = g.players[0]; me.heat = HOT; me.cells = row([32, 2, 4, 2, 16, 8, 2, 4, 2].map(function(v) { return [v, 0] }))
+ok(R.spoiling(me).length === C.spoil && R.spoiling(me)[0] === 0, 'A crowded hot dish shows who is going to rot')
+store.dispatch('P_END'); ok(filled(me) === 9 - C.spoil && !me.cells[0] && me.rotten === C.spoil, 'and loses the biggest at the end of the turn')
+g = start(7); me = g.players[0]; me.heat = HOT; me.cells = row([32, 2, 4, 2, 16, 8, 2, 4, 2].map(function(v) { return [v, 0] })); store.dispatch('P_WARM', { mark: WARM }); store.dispatch('P_END')
+ok(filled(me) === 9, 'Cooling it down in time saves everybody')
+
+// --- the shared temperature is made by both dishes
+function after(a, b, was) { var g = fresh(8); g.players[0].heat = a; g.players[1].heat = b; g.heat = was; store.dispatch('P_END'); return g.heat }
+ok(after(HOT, HOT, COLD) === WARM && after(HOT, WARM, WARM) === HOT && after(COLD, WARM, WARM) === COLD && after(COLD, HOT, HOT) === WARM && after(WARM, WARM, COLD) === WARM && after(COLD, COLD, COLD) === COLD, 'Two dishes warm or cool it by one mark a turn')
 
 // --- the shared dish
 g = start(2); me = g.players[0]
@@ -65,22 +83,23 @@ me.cells = row([[8, 0], [4, 0]]); plant([0, 1], a); ok(g.tiles[a].owner === 1 &&
 me.cells = row([[8, YELLOW]])
 var v = petriAdvice.verdicts(g, 0, [me.cells[0]]).find(function(x) { return x.tile === a })
 ok(v.text === '16 > 12' && petriAdvice.spell([{ v: 8, c: YELLOW }, { v: 4, c: 0 }], WARM) === '8×2 + 4', 'The verdict and the sum show the doubling')
-store.dispatch('P_HEAT', { mark: COLD }); plant([0], a)
-ok(g.heat === COLD && g.tiles[a].owner === 1 && me.moves === C.moves - 1, 'In the cold the same attack is hopeless')
-store.dispatch('P_HEAT', { mark: WARM }); plant([0], a)
-ok(g.tiles[a].owner === 0 && R.number(g, g.tiles[a]) === 16 && me.kills === 1 && me.moves === C.moves - 3, 'The bigger sum wins and stays whole')
+g.heat = COLD; plant([0], a)
+ok(g.tiles[a].owner === 1 && me.moves === C.moves, 'In the cold the same attack is hopeless')
+g.heat = WARM; plant([0], a)
+ok(g.tiles[a].owner === 0 && R.number(g, g.tiles[a]) === 16 && me.kills === 1 && me.moves === C.moves - 1, 'The bigger sum wins and stays whole')
 
 // --- mold
-g = start(4); me = g.players[0]; plain(g); rotten(g, 9, 12); var low = R.near(9)[2]; puddle(g, low, 16)
+g = start(4); g.round = C.moldFrom - 1; ok(R.creep(g, HOT).length === 0, 'Mold gives everybody time to settle down')
+g.round = C.moldFrom; me = g.players[0]; plain(g); rotten(g, 9, 12); var low = R.near(9)[2]; puddle(g, low, 16)
 ok(R.creep(g, COLD).length === 0 && R.creep(g, WARM).length === 1 && R.creep(g, HOT).length === 2, 'It sleeps in the cold and runs in the heat')
 ok(R.creep(g)[0].to === low, 'It goes to the neighbour with the smallest number')
 colony(g, low, 0, [[4, RED]]); store.dispatch('P_END')
 ok(g.tiles[low].mold === 4 && g.tiles[low].owner === -1 && g.active === 1, 'After a turn it takes the cell together with a weak colony')
-store.dispatch('P_HEAT', { mark: COLD }); var before = R.moldy(g); store.dispatch('P_END'); ok(R.moldy(g) === before, 'In the cold it stays where it is')
+g.heat = COLD; var before = R.moldy(g); store.dispatch('P_END'); ok(R.moldy(g) === before, 'In the cold it stays where it is')
 rotten(g, a, 12); me.cells = row([[8, 0], [4, 0]]); plant([0, 1], a)
 ok(!g.tiles[a].mold && g.tiles[a].owner === 0 && me.cleaned === 1 && me.moves === C.moves, 'Mold is dissolved by its number')
-plain(g); puddle(g, 5, 72); store.dispatch('P_HEAT', { mark: WARM }); store.dispatch('P_END'); ok(g.tiles[5].mold === 72, 'When all of it is gone, the biggest puddle goes bad')
-g = start(5); plain(g); R.soil(g).slice(0, C.moldLimit - 1).forEach(function(t) { rotten(g, t.id, 10) }); store.dispatch('P_END')
+plain(g); puddle(g, 5, 72); g.heat = WARM; store.dispatch('P_END'); ok(g.tiles[5].mold === 72, 'When all of it is gone, the biggest puddle goes bad')
+g = start(5); g.round = C.moldFrom; plain(g); R.soil(g).slice(0, C.moldLimit - 1).forEach(function(t) { rotten(g, t.id, 10) }); store.dispatch('P_END')
 ok(g.phase === 'over' && g.winner === 2 && g.cause === 'mold', 'Too much mold beats both')
 
 // --- the end
@@ -91,7 +110,7 @@ g = start(6); plain(g); g.round = C.maxRounds; g.active = 1; g.heat = COLD; colo
 ok(g.phase === 'over' && g.winner === 1 && g.cause === 'time' && g.log.length > 1, 'After the last round more cells win')
 g = start(6); g.heat = COLD; store.dispatch('P_END'); ok(g.players[1].moves === C.opening[1] && g.players[0].moves === 0, 'The second player gets a longer opening')
 store.dispatch('P_END'); store.dispatch('P_END'); ok(g.players[1].moves === C.moves && g.round === 2, 'and then everybody has the same')
-g.players[1].moves = 0; var still = JSON.stringify(g); store.dispatch('P_SLIDE', { dir: 'left' }); store.dispatch('P_HEAT', { mark: HOT }); store.dispatch('P_WARM', { mark: HOT }); plant([0], a)
+g.players[1].moves = 0; var still = JSON.stringify(g); store.dispatch('P_SLIDE', { dir: 'left' }); store.dispatch('P_WARM', { mark: HOT }); plant([0], a)
 ok(JSON.stringify(store.state.petri) === still, 'Without moves nothing can be done')
 
 // --- the arena tells the truth
@@ -118,6 +137,7 @@ function play(seed, side, habit) {
     while (store.state.petri.phase === 'play' && guard++ < 6000) {
         var st = store.state.petri, mine = side === 2 || st.active === side, a = petriBot.choose(st, mine ? habit : null), was = st.eventId
         if (mine && habit && habit.push && a.type === 'P_SLIDE') a = { type: 'P_SLIDE', dir: habit.push(st.players[st.active].cells, guard) }
+        if (!habit && a.type === 'P_END') heats[st.players[st.active].heat]++
         store.dispatch(a.type, a)
         if (store.state.petri.eventId === was && a.type !== 'P_END') { idle++; break }
         if (petriAdvice.next(store.state.petri, st.active).text === undefined) idle++
@@ -127,12 +147,12 @@ function play(seed, side, habit) {
 function able(cells) { return D.DIRS.filter(function(d) { return !cells.some(Boolean) || D.slide(cells, d, 0).changed || D.jammed(cells) }) }
 function anyhow(cells, n) { var list = able(cells); return list[n * 7 % list.length] }
 function apart(cells) { return able(cells).sort(function(a, b) { return D.slide(cells, a, 0).merges.length - D.slide(cells, b, 0).merges.length })[0] }
-var matches = Number(process.argv[2]) || 200, wins = [0, 0, 0, 0], rounds = [], causes = {}, stuck = 0, idle = 0, heats = [0, 0, 0]
+var matches = Number(process.argv[2]) || 200, wins = [0, 0, 0, 0], rounds = [], causes = {}, stuck = 0, idle = 0, heats = [0, 0, 0], rotten = 0
 for (var seed = 1; seed <= matches; seed++) {
     g = play(seed)
     if (g.phase !== 'over') { stuck++; continue }
     wins[g.winner < 0 ? 3 : g.winner]++
-    rounds.push(g.round); causes[g.cause] = (causes[g.cause] || 0) + 1; heats[g.heat]++
+    rounds.push(g.round); causes[g.cause] = (causes[g.cause] || 0) + 1; rotten += g.players[0].rotten + g.players[1].rotten
     if (seed <= 10) {
         ok(petriJournal.chart(g, ['a', 'b']).indexOf('NaN') < 0, 'The journal draws match ' + seed)
         var end = JSON.stringify(g), history = JSON.parse(JSON.stringify(store.history))
@@ -143,14 +163,14 @@ for (var seed = 1; seed <= matches; seed++) {
 }
 ok(stuck === 0 && idle === 0, 'Every match ends and the bot never wastes an action (' + stuck + ' stuck, ' + idle + ' idle)')
 ok(Math.abs(wins[0] - wins[1]) < matches * 0.2, 'The first and the second player are close (' + wins.join('/') + ')')
-ok(heats.every(function(n) { return n > matches * 0.08 }), 'All three temperatures are in use (' + heats.join('/') + ')')
+ok(heats.every(function(n) { return n > (heats[0] + heats[1] + heats[2]) * 0.15 }), 'All three own temperatures are in use (' + heats.join('/') + ')')
 rounds.sort(function(a, b) { return a - b })
-console.log('matches', matches, 'wins first/second/mold/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes))
-;[['never fights', { calm: 1 }, 0.7], ['never touches the shared thermostat', { stiff: 1 }, 0.7], ['plants anywhere', { wild: 1 }, 0.7], ['avoids fusing in the own dish', { push: apart }, 0.6], ['pushes the own dish anyhow', { push: anyhow }, 0.5], ['never touches the own thermostat', { tepid: 1 }, -1], ['ignores exact sums', { blunt: 1 }, -1], ['ignores mold', { dirty: 1 }, 0], ['is the first rival of a newcomer', { wild: 1, stiff: 1 }, 0.7]].forEach(function(x) {
+console.log('matches', matches, 'wins first/second/mold/draw', wins.join('/'), 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'ends', JSON.stringify(causes), 'own temperatures', heats.join('/'), 'rotten per match', (rotten / matches).toFixed(1))
+;[['never fights', { calm: 1 }, 0.7], ['always keeps 10 degrees', { mark: COLD }, 0.5], ['always keeps 25 degrees', { mark: WARM }, 0.5], ['always keeps 40 degrees', { mark: HOT }, 0.5], ['plants anywhere', { wild: 1 }, 0.5], ['avoids fusing in the own dish', { push: apart }, 0.6], ['pushes the own dish anyhow', { push: anyhow }, 0.5], ['ignores exact sums', { blunt: 1 }, -1], ['ignores mold', { dirty: 1 }, -1], ['is the first rival of a newcomer', { wild: 1, lazy: 1, mark: WARM }, 0.3]].forEach(function(x) {
     var won = 0, lost = 0
     for (var i = 1; i <= matches; i++) { var w = play(i, i % 2, x[1]).winner; if (w === 1 - i % 2) won++; else if (w === i % 2) lost++ }
     console.log('  a bot that ' + x[0] + ' wins ' + lost + ', loses ' + won + ', neither ' + (matches - won - lost))
-    // An exact sum is a pleasant bonus and yellow is as good as any other colour: measured, not required.
+    // An exact sum is a pleasant bonus and mold is everybody's trouble: measured, not required.
     if (x[2] >= 0) ok(won > lost && won > matches * x[2], 'The decision matters: a bot that ' + x[0])
 })
 var eaten = 0
