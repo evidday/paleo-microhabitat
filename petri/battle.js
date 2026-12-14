@@ -6,15 +6,12 @@
 
     function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) }
 
-    // One mushroom against one mushroom; each turns into a squad for the show.
-    function muster(from, to) {
-        return [from, to].map(function(t, side) { var u = t.unit; return { id: u.id, tile: t.id, owner: u.owner, mask: u.mask, share: u.mass, side: side, main: true, core: false } })
+    // The thrown mushrooms against the ones on the cell; each side turns into a squad for the show. Owner 2 is mold.
+    function muster(attack, defend, t) {
+        return [attack, defend].map(function(u, side) { return { id: u.id, tile: t.id, owner: u.owner, mask: u.mask, share: u.mass, side: side, main: true, core: false } })
     }
-    // What the arena writes beside each side: the number, and whether the attacker came with a trump colour.
-    function power(a, d) {
-        var trump = petriRules.hunts(a.mask, d.mask)
-        return [{ own: a.mass, trump: trump, total: a.mass * (trump ? 2 : 1) }, { own: d.mass, trump: false, total: d.mass }]
-    }
+    // What the arena writes beside each side. The winner keeps the difference.
+    function power(a, d) { return [{ own: a, total: a, left: Math.max(0, a - d) }, { own: d, total: d, left: Math.max(0, d - a) }] }
 
     function recruits(list, push) {
         var out = [], rows = [[[], []], [[], []]]

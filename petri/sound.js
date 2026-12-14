@@ -37,6 +37,10 @@
         fly: function(k) { voice('sine', [420 * k, 1250 * k, 300 * k], 0.62, 0.09) },
         screen: function() { voice('sine', [300, 60], 0.2, 0.25, 0.4); voice('triangle', [900, 1300, 700, 1000, 500], 0.8, 0.035, 0.85) },
         cheer: function() { [523, 659, 784, 1047].forEach(function(n, i) { voice('triangle', [n, n * 1.01], 0.16, 0.08, i * 0.09) }) },
+        munch: function(k) { [0, 0.11, 0.22].forEach(function(d) { voice('square', [260 * k, 120], 0.06, 0.045, d) }) },
+        burp: function(k) { voice('sawtooth', [150 * k, 95, 120 * k, 62], 0.55, 0.1, 0.12); voice('square', [74 * k, 48], 0.5, 0.05, 0.14) },
+        plop: function(k) { voice('sine', [520 * k, 170], 0.11, 0.1) },
+        giggle: function(k) { [0, 0.12, 0.24, 0.36].forEach(function(d, i) { voice('triangle', [230 * k + i % 2 * 60, 150], 0.1, 0.09, d) }) },
         coin: function(k) { voice('sine', [880 * k, 1320 * k], 0.12, 0.07) }
     }
 

@@ -137,7 +137,7 @@
     // Strength of both sides; below the winner stands the reason.
     function drawForces(ctx, canvas, rect, total, start, finished) {
         var ratio = canvas.width / (rect.width || 1), top = gl.project([0, 0, -R]), side = gl.project([R, 0, 0]), wide = rect.width > rect.height * 1.1
-        var big = Math.max(30, Math.min(64, rect.height * 0.08)), small = Math.max(14, big * 0.34)
+        var big = Math.max(34, Math.min(72, rect.height * 0.09)), small = Math.max(18, big * 0.46)
         if (ctx.canvas.width !== canvas.width || ctx.canvas.height !== canvas.height) { ctx.canvas.width = canvas.width; ctx.canvas.height = canvas.height }
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
         ctx.clearRect(0, 0, rect.width, rect.height)
@@ -145,15 +145,15 @@
         ctx.textBaseline = 'middle'
         ;[0, 1].forEach(function(s) {
             var f = show.force[s], right = s !== +show.flip, mold = show.owners[s] === 2, half = (rect.width - (side.x - rect.width / 2) * 2) / 4
-            var lines = s !== show.fight.winner ? [] : !f.trump ? ['вдвое больше'] : ['козырь:', C.abilities[C.classes.find(function(c) { return show.list[s].mask & c && show.list[1 - s].mask & C.beats[c] })]]
+            var won = finished && s === show.fight.winner, gone = Math.max(0, show.force[1 - s].own - Math.ceil(show.force[1 - s].own * total[1 - s] / Math.max(0.01, start[1 - s])))
+            var lines = won ? [f.own + ' − ' + show.force[1 - s].own + ' = ' + f.left] : mold ? ['плесень'] : []
             var x = wide ? (right ? rect.width - Math.max(70, half) : Math.max(70, half)) : rect.width * (right ? 0.75 : 0.25)
             var y = wide ? rect.height * 0.4 : Math.max(big, top.y - big - lines.length * small * 1.35 - 12)
-            var won = finished && s === show.fight.winner
             ctx.globalAlpha = finished && !won ? 0.3 : 1
             ctx.fillStyle = mold ? '#111416' : show.owners[s] ? '#3a44ee' : '#d9200f'
             ctx.font = '400 ' + big * (won && !reduced ? 1.15 : 1) + 'px Russo, sans-serif'
-            // The winner stays whole, the loser melts down to nothing.
-            ctx.fillText(String(s === show.fight.winner ? f.own : Math.ceil(f.own * total[s] / Math.max(0.01, start[s]))), x, y)
+            // A fight is a subtraction: the loser melts to nothing, the winner loses exactly as much.
+            ctx.fillText(String(s === show.fight.winner ? (finished ? f.left : Math.max(f.left, f.own - gone)) : Math.ceil(f.own * total[s] / Math.max(0.01, start[s]))), x, y)
             ctx.font = '400 ' + small + 'px Russo, sans-serif'
             ctx.fillStyle = '#4a5559'
             lines.forEach(function(l, i) { var wing = ctx.measureText(l).width / 2 + 8; ctx.fillText(l, Math.max(wing, Math.min(rect.width - wing, x)), y + big * 0.85 + i * small * 1.35) })

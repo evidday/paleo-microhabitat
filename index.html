@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=24">
+<link rel="stylesheet" href="petri/style.css?v=25">
 </head>
 <body>
 <section id="setup">
@@ -38,15 +38,16 @@
 </section>
 
 <main id="game" hidden>
-  <section id="scene" aria-label="Лаборатория: твоя чашка Петри, общее поле и чашка соперника">
+  <section id="scene" aria-label="Лаборатория: твоя чашка Петри, общая чашка и чашка соперника">
     <canvas id="scene-canvas"></canvas>
     <canvas id="scene-labels" aria-hidden="true"></canvas>
   </section>
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
   <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <div id="rolls"><button type="button" id="roll">Ролл <b id="roll-price"></b></button><small id="left"></small></div>
-  <button type="button" id="end" ><span id="end-text"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+  <div id="climate" role="group" aria-label="Температура общей чашки"><button type="button" id="cooler" aria-label="Охладить общую чашку">−</button><output id="degrees"></output><button type="button" id="warmer" aria-label="Нагреть общую чашку">+</button></div>
+  <div id="rolls"><div id="own-heat" role="group" aria-label="Температура твоей чашки"></div><button type="button" id="roll">Ролл <b id="roll-price"></b></button></div>
+  <button type="button" id="end"><span class="two"><span id="end-text"></span><small id="end-more"></small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
   <div class="sr">
     <p id="status" role="status"></p>
     <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
@@ -54,14 +55,17 @@
 </main>
 
 <dialog id="rules" closedby="any" aria-labelledby="rules-title">
-  <h2 id="rules-title">Как съесть соседа</h2>
+  <h2 id="rules-title">Как вырастить грибницу</h2>
   <ul>
-    <li><b>Цель:</b> съесть чужую грибницу. Кусает тот, кто держит среднее место.</li>
-    <li><b>Чашка:</b> ролл бросает три случайных гриба. Если тесно, самые мелкие уходят. Сдвигай бесплатно: одинаковые по цвету и числу срастаются, с 32 срастаются и разные цвета.</li>
-    <li><b>Стол:</b> три места, у каждого своя награда. За ход можно поставить один гриб на одно место. Остальные пропускаешь.</li>
-    <li><b>Награда</b> приходит в начале твоего хода, если гриб ещё стоит.</li>
-    <li><b>Драка:</b> чтобы выгнать чужого, нужен гриб вдвое больше. Козырному цвету хватит такого же числа.</li>
-    <li><b>Козыри:</b> Задира бьёт Плевуна, Плевун бьёт Панциря, Панцирь бьёт Задиру. Под каждым врагом нарисовано, кто его побьёт.</li>
+    <li><b>Цель:</b> вырастить свою грибницу до 30 раньше соседа.</li>
+    <li><b>Своя чашка.</b> Ролл даёт три случайных гриба. Сдвигай их сколько хочешь: одинаковые по цвету и числу срастаются. Кто ходит вторым, начинает с двумя лишними роллами.</li>
+    <li><b>Общая чашка.</b> В лужице питания написано число. Выбери до трёх грибов с такой суммой и посади колонию рядом со своей землёй.</li>
+    <li><b>Питание.</b> Если колония устоит до твоего хода, она всё впитает. Сколько зелёных капель, на столько вырастет грибница. Золотые споры дают роллы.</li>
+    <li><b>Ровная сумма</b> удваивает порцию. <b>Три разных цвета</b> в колонии дают ещё ролл.</li>
+    <li><b>За ход два действия:</b> посадить колонию или сдвинуть градусник общей чашки.</li>
+    <li><b>Градусы.</b> В своей чашке каждый штамм любит свою температуру и растёт чаще. В общей чашке в жару капель больше, но плесень вдвое быстрее, а на холоде плесень спит и капель меньше. Через круг снова 25°.</li>
+    <li><b>Драка.</b> Бо́льшая сумма побеждает, остаётся разница: 16 − 10 = 6.</li>
+    <li><b>Плесень.</b> Питание тухнет за три раунда, и чёрная плесень расползается. Восемь клеток, и она победила обоих. Раствори её такой же или большей суммой: грибница вырастет на 2.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -75,34 +79,36 @@
 </dialog>
 
 <dialog id="over" aria-labelledby="over-title">
-  <h2 id="over-title"></h2><p id="over-text"></p>
+  <h2 id="over-title"></h2><div id="journal"></div><p id="over-text"></p>
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=24"></script>
-<script src="config/colony.js?v=24"></script>
-<script src="config/scene.js?v=24"></script>
-<script src="ui/lowPolyGL.js?v=24"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=24"></script>
-<script src="nursery/config.js?v=24"></script>
-<script src="nursery/icons.js?v=24"></script>
-<script src="nursery/music.js?v=24"></script>
-<script src="petri/config.js?v=24"></script>
-<script src="petri/dish.js?v=24"></script>
-<script src="petri/rules.js?v=24"></script>
-<script src="petri/battle.js?v=24"></script>
-<script src="petri/system.js?v=24"></script>
-<script src="petri/advice.js?v=24"></script>
-<script src="petri/bot.js?v=24"></script>
-<script src="petri/fluid.js?v=24"></script>
-<script src="petri/gl.js?v=24"></script>
-<script src="petri/models.js?v=24"></script>
-<script src="petri/sound.js?v=24"></script>
-<script src="petri/mascot.js?v=24"></script>
-<script src="petri/arena.js?v=24"></script>
-<script src="petri/view.js?v=24"></script>
-<script src="petri/room.js?v=24"></script>
-<script src="petri/ui.js?v=24"></script>
-<script src="petri/main.js?v=24"></script>
+<script src="store/store.js?v=25"></script>
+<script src="config/colony.js?v=25"></script>
+<script src="config/scene.js?v=25"></script>
+<script src="ui/lowPolyGL.js?v=25"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=25"></script>
+<script src="nursery/config.js?v=25"></script>
+<script src="nursery/icons.js?v=25"></script>
+<script src="nursery/music.js?v=25"></script>
+<script src="petri/config.js?v=25"></script>
+<script src="petri/dish.js?v=25"></script>
+<script src="petri/rules.js?v=25"></script>
+<script src="petri/battle.js?v=25"></script>
+<script src="petri/system.js?v=25"></script>
+<script src="petri/advice.js?v=25"></script>
+<script src="petri/bot.js?v=25"></script>
+<script src="petri/fluid.js?v=25"></script>
+<script src="petri/gl.js?v=25"></script>
+<script src="petri/models.js?v=25"></script>
+<script src="petri/sound.js?v=25"></script>
+<script src="petri/mascot.js?v=25"></script>
+<script src="petri/arena.js?v=25"></script>
+<script src="petri/table.js?v=25"></script>
+<script src="petri/view.js?v=25"></script>
+<script src="petri/room.js?v=25"></script>
+<script src="petri/journal.js?v=25"></script>
+<script src="petri/ui.js?v=25"></script>
+<script src="petri/main.js?v=25"></script>
 </body>
 </html>
