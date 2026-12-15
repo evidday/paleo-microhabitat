@@ -27,10 +27,13 @@
         pipette: 8,              // the mushroom a pipette drops into the dish
         tonic: 1.5,              // a squad on a tonic is so much stronger in its next fight
 
-        // --- formations: rush beats wall, wall beats ambush, ambush beats rush ---
-        plans: ['rush', 'wall', 'ambush'],
-        beats: { rush: 'wall', wall: 'ambush', ambush: 'rush' },
-        edge: 1.5,               // the winning formation counts so much more
+        // --- the plan: three steps, both plans run step by step at once ---
+        steps: 4,
+        // --- the shared temperature: heat helps who attacks, cold helps who holds, and sets the pace of mold ---
+        degrees: [10, 25, 40],
+        edge: 1.3,               // how much heat helps an attack and cold a defence
+        settle: true,            // after every round the shared dish returns to 25 degrees
+        moldPace: [0, 2, 1],     // mold spreads every so many rounds at every mark; 0 means it sleeps
 
         // --- the shared dish: 11 free cells between two mothers ---
         rows: [3, 2, 3, 2, 3],
@@ -42,7 +45,6 @@
         guards: { broth: [8, 12, 16], store: [16, 20, 24], star: [28, 32, 36] },
         storeEvery: 2,           // a store hands out a reagent every so many rounds
         moldStart: 32,           // mold sits on the middle star at the start
-        moldEvery: 2,            // and spreads one cell every so many rounds, towards the leader
 
         battle: {
             radius: 4.6, step: 0.1, maxTime: 5, pause: 0.45, reach: 0.8, spitRange: 2.9, speed: 2.2,

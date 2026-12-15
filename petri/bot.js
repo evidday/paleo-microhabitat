@@ -3,7 +3,7 @@
 ;(function() {
     'use strict'
     var C = petriConfig, D = petriDish, R = petriRules
-    var W = { star: 3, store: 1.6, broth: 1.3, deny: 0.8, cost: 0.012, defend: 1.1, risk: 1.35, guess: [0.4, 0.35, 0.25] }
+    var W = { star: 3, store: 1.6, broth: 1.3, deny: 0.8, cost: 0.012, defend: 1.1, risk: 1.35, heat: 0.5, chill: 0.4, squads: 3 }
 
     // Every set of one, two or three dish mushrooms, one per distinct set of numbers.
     function sets(cells) {
@@ -37,36 +37,52 @@
         return best || { v: 0, dir: 'left' }
     }
 
-    // The best order: where to go, with whom and in which formation.
-    function order(g, p, style) {
-        var pl = g.players[p], options = sets(pl.cells), foe = 1 - p, best = null
+    // Every worthwhile squad: where to go, with whom, and how much it is worth.
+    function hikes(g, p, style) {
+        var pl = g.players[p], options = sets(pl.cells), foe = 1 - p, out = []
         R.soil(g).forEach(function(t) {
             if (!R.open(g, p, t)) return
             var need = R.number(g, t), mine = t.owner === p, theirs = t.owner === foe, threat = R.near(t.id).some(function(n) { return g.tiles[n].owner === foe })
             options.forEach(function(o) {
-                var sum = R.total(o.items), s
+                var sum = R.total(o.items), s, attack = !mine
                 if (mine) {
                     if (style.calm === 2 || !threat || t.unit.items.length >= C.squad) return
                     s = W.defend * value(t) * Math.min(1, sum / Math.max(8, need)) * 0.6
                 } else if (theirs) {
                     if (style.calm) return
-                    s = sum >= need * W.risk ? value(t) * (1 + W.deny) : sum > need ? value(t) * 0.5 : -1
+                    s = sum >= need * W.risk ? value(t) * (1 + W.deny) : sum * C.edge > need ? value(t) * 0.5 : -1
                 } else {
-                    if (sum < need) return
-                    // A cell the rival can reach as well may be contested.
-                    var rival = R.open(g, foe, t) ? 0.75 : 1
-                    s = value(t) * rival
+                    // Heat may be needed to take it; a cell the rival can reach as well may be contested.
+                    if (sum * C.edge < need) return
+                    s = value(t) * (R.open(g, foe, t) ? 0.75 : 1) * (sum >= need ? 1 : 0.7)
                 }
                 s -= (sum - (mine ? 0 : need)) * W.cost
                 if (style.blind) s = 1
                 if (style.wild) s = hash(g, p, t.id + o.cells[0] * 13)
-                if (!best || s > best.s) best = { s: s, cells: o.cells, tile: t.id }
+                if (s > 0) out.push({ s: s, cells: o.cells, tile: t.id, attack: attack, short: !mine && !t.unit && sum < need })
             })
         })
-        if (!best || best.s <= 0) return { type: 'P_ORDER', cells: [] }
-        // Formations: a mix, so that the rival cannot read it.
-        var r = hash(g, p, 99), plan = style.plan || (r < W.guess[0] ? 'rush' : r < W.guess[0] + W.guess[1] ? 'wall' : 'ambush')
-        return { type: 'P_ORDER', cells: best.cells, tile: best.tile, plan: plan }
+        return out.sort(function(a, b) { return b.s - a.s })
+    }
+
+    // The plan: up to two squads that do not share mushrooms or cells, and a turn of the thermostat where it helps.
+    function order(g, p, style) {
+        var list = hikes(g, p, style), chosen = []
+        list.forEach(function(h) {
+            if (chosen.length >= W.squads || chosen.some(function(c) { return c.tile === h.tile || c.cells.some(function(x) { return h.cells.indexOf(x) >= 0 }) })) return
+            chosen.push(h)
+        })
+        var attack = chosen.some(function(h) { return h.attack }), short = chosen.some(function(h) { return h.short }), r = hash(g, p, 77)
+        // Heat helps every attack, the rival's too: warm up only for an attack that needs it, then cool down again.
+        var threat = R.soil(g).some(function(t) { return t.owner === p && R.near(t.id).some(function(n) { return g.tiles[n].owner === 1 - p }) })
+        var hot = !style.cool && (short || attack && r < W.heat), cold = !style.cool && !hot && !attack && threat && r < W.chill
+        if (!hot) chosen = chosen.filter(function(h) { return !h.short })
+        var steps = chosen.map(function(h) { return { cells: h.cells, tile: h.tile } })
+        if (hot) {
+            var strike = chosen.findIndex(function(h) { return h.attack })
+            steps = [{ mark: 2 }, steps[strike]].concat(threat && !style.stay ? [{ mark: 0 }] : [], steps.filter(function(s, i) { return i !== strike }))
+        } else if (cold) steps.unshift({ mark: 0 })
+        return { type: 'P_ORDER', steps: steps.slice(0, C.steps) }
     }
 
     // Reagents: grow the biggest, fill a gap, keep a tonic for an attack.

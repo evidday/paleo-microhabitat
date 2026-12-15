@@ -32,13 +32,16 @@ h1{font:400 clamp(46px,7.5vw,96px)/.95 Russo,sans-serif;margin:0 0 22px;text-wra
 .dial button:disabled{color:var(--ink);opacity:.45}
 .dial button[aria-pressed=true],.dial button[aria-pressed=true]:hover{background:var(--ink);color:#fff;opacity:1}
 .fight #tools,.fight #toast,.fight .dial,.fight .dial .ready{animation:ready 1.3s ease-in-out infinite}
-#lab{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 16px)}
+#lab{position:absolute;transform:translate(-50%,0);display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 16px)}
 #shelf{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 #shelf button{min-height:40px;padding:6px 12px;border-radius:999px;font:700 14px/1 Nunito,system-ui,sans-serif;background:#fff}
 #shelf button[aria-pressed=true]{background:var(--ink);color:#fff}
 #shelf span{align-self:center;font-weight:700;font-size:13px}
-#skip{min-height:40px;padding:6px 14px;border-radius:999px;font:700 14px/1 Nunito,system-ui,sans-serif;background:transparent}
-#plans{position:static;transform:none}
+#skip{min-height:40px;padding:6px 16px;border-radius:999px;font:700 14px/1 Nunito,system-ui,sans-serif}
+#marks{position:static;transform:none}
+#steps{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#steps button{min-height:36px;padding:4px 12px;border-radius:999px;font:700 14px/1 Nunito,system-ui,sans-serif;background:var(--ink);color:#fff}
+#steps:empty{display:none}
 @keyframes ready{50%{box-shadow:0 0 0 12px rgba(32,38,42,.16)}}
 #journal svg{display:block;width:100%;height:auto;margin-bottom:12px}
 #journal text{font:700 14px Nunito,system-ui,sans-serif}
