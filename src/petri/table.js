@@ -7,7 +7,7 @@
     var SPOTS = [[[0, 0.05]], [[-0.43, 0.05], [0.43, 0.05]], [[-0.55, 0.22], [0.55, 0.22], [0, -0.2]]]
     var GROW = [1.16, 0.92, 0.8]
     // Mine is white, theirs is violet: neither is a temperature or mold.
-    var SIDE = [[1, 1, 1], [0.46, 0.3, 0.72]], FILL = ['#ffffff', '#5a3590'], TEXT = [INK, '#ffffff'], GREEN = '#4d7a1c'
+    var SIDE = [[1, 1, 1], [0.46, 0.3, 0.72]], FILL = ['#ffffff', '#5a3590'], TEXT = [INK, '#ffffff'], GREEN = '#4d7a1c', BADGE = { broth: '+гриб', store: 'реактив', star: '★' }, INKS = { broth: '#8a5a12', store: '#1f5fbf', star: '#e09a00' }
 
     function init(env) { gl = env.gl; kit = env.kit; figure = env.figure; size = env.size; reduced = env.reduced }
     function reset() { units = {}; meals = {}; rot = {}; kicked = []; pulse = {} }
@@ -74,14 +74,14 @@
         if (shine > 0) gl.draw(kit.hexBold, { pos: [p.x, 0.034, p.z], stretch: [HEX * (1.3 - shine * 0.3), 1, HEX * (1.3 - shine * 0.3)], mode: 4, mul: [0.1, 0.12, 0.14], alpha: shine })
         if (t.food && meals[t.food.id]) drawMeal(t, p, now)
         if (t.mold) {
-            var grown = rot[t.id] ? back((now - rot[t.id].born) / 600) : 1, mood = v.game.heat, breath = reduced ? 0 : Math.sin(now / [900, 420, 150][mood] + t.id) * (mood ? 0.05 : 0.08)
+            var grown = rot[t.id] ? back((now - rot[t.id].born) / 600) : 1, mood = v.game.round % C.moldEvery ? 0 : 1, breath = reduced ? 0 : Math.sin(now / [900, 420, 150][mood] + t.id) * (mood ? 0.05 : 0.08)
             mould(p.x, p.z, HEX * 1.08, 0.3 + Math.min(1, grown) * 0.62, t.id + 3, 0.96)
             gl.draw(kit.mold, { pos: [p.x, 0.02, p.z - 0.15], scale: 0.92 * grown, stretch: [1 - breath, 1 + breath, 1 - breath], lean: 0.2 })
         }
     }
     // The way mold will take after this round: crumbs run from the patch to its next cell, and that cell blinks green.
     function drawCreep(v) {
-        R.creep(v.game).forEach(function(w) {
+        R.creep(v.game).map(function(id) { return { to: id, from: R.near(id).find(function(n) { return v.game.tiles[n].mold }) } }).forEach(function(w) {
             var p = v.hexAt(v.game.tiles[w.from].x, v.game.tiles[w.from].z), q = v.hexAt(v.game.tiles[w.to].x, v.game.tiles[w.to].z), run = reduced ? 0 : v.now / 1500 % 1, blink = reduced ? 0.8 : 0.55 + Math.sin(v.now / 230) * 0.35
             ;[0.92, 0.84].forEach(function(k) { gl.draw(kit.hexBold, { pos: [q.x, 0.026, q.z], stretch: [HEX * k, 1, HEX * k], mode: 4, mul: [0.36, 0.66, 0.04], alpha: blink }) })
             for (var i = 0; i < 4; i++) { var k = 0.3 + ((i + run) % 4) * 0.12; gl.draw(kit.ball, { pos: [p.x + (q.x - p.x) * k, 0.12, p.z + (q.z - p.z) * k], scale: 0.15 * (1.15 - k * 0.7), mul: [0.3, 0.46, 0.1] }) }
@@ -122,7 +122,7 @@
     // Beads on the far rim: mine run from the left, theirs from the right. The big one in the middle ends the match.
     // The near rim belongs to mold.
     function drawMeter(v) {
-        var at = v.field, far = -(v.size[1] + 0.1), me = R.land(v.game, v.viewer), foe = R.land(v.game, 1 - v.viewer), n = R.moldy(v.game), all = C.goal * 2 - 1, i
+        var at = v.field, far = -(v.size[1] + 0.1), me = Math.min(C.goal, v.game.players[v.viewer].stars), foe = Math.min(C.goal, v.game.players[1 - v.viewer].stars), all = C.goal * 2 - 1, i
         // `front` moves a bead towards the camera, so a light one keeps an even dark outline.
         function bead(x, z, scale, colour, up, front) { gl.draw(kit.ball, { pos: [at.x + x, 0.42 + (up || 0) + (front || 0) * Math.sin(gl.camera.pitch), at.z + z + (front || 0) * Math.cos(gl.camera.pitch)], scale: scale, mul: colour }) }
         function jump(count, i) { return count >= C.goal - 2 && !reduced ? Math.abs(Math.sin(v.now / 200 + i)) * 0.15 : 0 }
@@ -131,8 +131,6 @@
             if (mine || theirs) bead(x, far, 0.31, [0.08, 0.09, 0.1], up)
             bead(x, far, mine || theirs ? 0.26 : end ? 0.24 : 0.14, mine ? SIDE[v.viewer] : theirs ? SIDE[1 - v.viewer] : end ? [0.45, 0.5, 0.52] : [0.8, 0.84, 0.85], up, mine || theirs ? 0.4 : 0)
         }
-        for (i = 0; i < C.goal; i++) bead(-2.5 + i * 0.68, -far, i < n ? 0.25 : 0.14, i < n ? [0.36, 0.54, 0.12] : [0.8, 0.84, 0.85], i < n ? jump(n, i) : 0)
-        gl.draw(kit.mold, { pos: [at.x - 3.25, 0.25, at.z - far], scale: 0.45, lean: 0.4 })
     }
 
     function draw(v) {
@@ -160,16 +158,16 @@
         var unit = gl.unit(), r = Math.max(11.5, 0.42 * unit), px = Math.max(12.5, 0.4 * unit)
         v.game.tiles.forEach(function(t) {
             var p = v.hexAt(t.x, t.z), at = gl.project([p.x, 0, p.z + 0.86])
-            // Stars: what the middle cells are worth.
-            if (R.price(t) > 1) { var top = gl.project([p.x, 0, p.z - 1.02]); ctx.font = '400 ' + px * 1.15 + 'px Russo, sans-serif'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = t.owner === 1 ? FILL[1] : '#fff'; ctx.strokeText('★★★', top.x, top.y); ctx.fillStyle = '#e09a00'; ctx.fillText('★★★', top.x, top.y) }
-            if (t.kind === 'mother') { pill('★ ' + R.land(v.game, t.owner) + ' из ' + C.goal, at.x, at.y, px, FILL[t.owner], TEXT[t.owner]); return }
+            // What every cell gives each round.
+            if (BADGE[t.type]) { var top = gl.project([p.x, 0, p.z - 1.02]); ctx.font = '400 ' + px * (t.type === 'star' ? 1.3 : 0.85) + 'px Russo, sans-serif'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = t.owner === 1 ? FILL[1] : '#fff'; ctx.strokeText(BADGE[t.type], top.x, top.y); ctx.fillStyle = INKS[t.type]; ctx.fillText(BADGE[t.type], top.x, top.y) }
+            if (t.kind === 'mother') { pill('★ ' + v.game.players[t.owner].stars + ' из ' + C.goal, at.x, at.y, px, FILL[t.owner], TEXT[t.owner]); return }
             if (t.food && (!meals[t.food.id] || v.now < meals[t.food.id].born + FALL * 0.6)) return
             var n = String(R.number(v.game, t))
             if (t.mold) token(ctx, n, at.x, at.y, r, GREEN, '#fff', '#fff', 1)
             else if (t.unit) token(ctx, n, at.x, at.y, r, FILL[t.owner], TEXT[t.owner], t.owner ? '#fff' : INK, 1)
             else token(ctx, n, at.x, at.y, r, '#fff6e6', INK, v.open(t) ? INK : '#b9a88c', v.open(t) ? 1 : 0.85)
             // In the cold mold snores.
-            if (t.mold && (!C.pace[v.game.heat] || v.game.round < C.moldFrom)) for (var z = 0; z < 2; z++) {
+            if (t.mold && v.game.round % C.moldEvery) for (var z = 0; z < 2; z++) {
                 var q = reduced ? 0.5 : (v.now / 2200 + z * 0.5 + t.id * 0.13) % 1
                 at = gl.project([p.x + 0.45 + q * 0.5, 0.9 + q * 1.1, p.z - 0.3])
                 ctx.globalAlpha = Math.sin(q * Math.PI); ctx.font = '400 ' + px * (0.8 + q * 0.6) + 'px Russo, sans-serif'; ctx.fillStyle = INK; ctx.fillText('z', at.x, at.y); ctx.globalAlpha = 1

@@ -1,12 +1,11 @@
-// The rival. Plays by the same actions as the human and sees only public state.
+// The rival. Plays by the same actions as the human and never reads the other sealed order.
 // `style` switches single habits off, so tests can measure whether the decisions matter.
 ;(function() {
     'use strict'
-    var C = petriConfig, D = petriDish, R = petriRules, MARKS = [0, 1, 2]
-    // What the bot cares about, in cells: 1 is "one more cell".
-    var W = { cell: 1, foe: 0.9, race: 2, mold: 0, free: 0.3, strong: 0.05, waste: 0.015, go: 0.8, last: 0.4, add: 0.22, spores: 5, alarm: 7, later: 1.5 }
+    var C = petriConfig, D = petriDish, R = petriRules
+    var W = { star: 3, store: 1.6, broth: 1.3, deny: 0.8, cost: 0.012, defend: 1.1, risk: 1.35, guess: [0.4, 0.35, 0.25] }
 
-    // Every set of one, two or three dish mushrooms, one per distinct set of numbers and colours.
+    // Every set of one, two or three dish mushrooms, one per distinct set of numbers.
     function sets(cells) {
         var at = [], out = [], seen = {}
         cells.forEach(function(c, i) { if (c) at.push(i) })
@@ -17,47 +16,16 @@
         at.forEach(function(a, i) { add([a]); at.slice(i + 1).forEach(function(b, j) { add([a, b]); at.slice(i + j + 2).forEach(function(c) { add([a, b, c]) }) }) })
         return out
     }
+    // A stable little number for choices that must look random but stay replayable.
+    function hash(g, p, k) { var x = Math.sin((g.round * 31 + p * 17 + k * 7 + g.eventId) * 12.9898) * 43758.5453; return x - Math.floor(x) }
 
-    // The best planting right now.
-    function plan(g, p, style) {
-        var pl = g.players[p], options = sets(pl.cells), best = null, next = R.creep(g).map(function(w) { return w.to }), sick = R.spoiling(pl)
-        var mine = R.land(g, p), foe = R.land(g, 1 - p), alarm = style.dirty ? 0 : W.mold * Math.pow(R.moldy(g) / C.goal, 3), race = W.race * Math.pow(foe / C.goal, 3)
-        R.soil(g).filter(function(t) { return R.open(g, p, t) }).forEach(function(t) {
-            var need = R.number(g, t)
-            options.forEach(function(o) {
-                var what = R.deed(g, p, o.items, t), s
-                if (!what || style.calm && what === 'attack' || style.dirty && what === 'clean') return
-                var sum = R.total(o.items), raw = o.items.reduce(function(a, c) { return a + c.v }, 0)
-                if (what === 'add') {
-                    // Help only a cell that somebody is about to take.
-                    s = W.add * Math.log2((need + sum) / need) * (next.indexOf(t.id) >= 0 && !style.dirty ? 2 : R.open(g, 1 - p, t) ? 1 : 0.2)
-                } else {
-                    s = W.cell * (style.blind ? 1 : R.price(t)) + W.strong * Math.log2(sum) + (what === 'attack' ? W.foe + race : 0) + (what === 'clean' ? alarm : 0)
-                    if (!style.blunt && R.exact(g, o.items, t)) s += W.free
-                    if (what === 'eat' && next.indexOf(t.id) >= 0 && !style.dirty) s += 0.1
-                    if (mine + R.price(t) >= C.goal) s += 50
-                }
-                s -= raw * W.waste
-                // What is going to rot anyway is better thrown into the fight.
-                s += o.cells.filter(function(c) { return sick.indexOf(c) >= 0 }).length * 0.1
-                if (style.wild) s = 1 + (g.round * 7 + t.id * 5 + o.cells[0] * 3) % 7
-                if (!best || s > best.s) best = { s: s, cells: o.cells, tile: t.id }
-            })
-        })
-        return best
-    }
-
-    // How many newborns this push can afford: they must live through the end of the turn.
-    function wish(g, p, style) {
-        var pl = g.players[p], next = D.slide(pl.cells, push(pl.cells, style).dir).cells, space = C.room - next.filter(Boolean).length + W.later * (pl.moves - 1)
-        if (!style.dirty && R.moldy(g) >= W.alarm) return 0
-        return space >= C.grow[2] ? 2 : space >= C.grow[1] ? 1 : 0
-    }
+    // What a cell is worth to hold.
+    function value(t) { return W[t.type] || 1 }
 
     // One push ahead: fuse as much as possible and look what it opens.
     function push(cells, style) {
         var best = null
-        function gain(s) { return s.merges.reduce(function(sum, m) { return sum + m.v + W.spores }, 0) }
+        function gain(s) { return s.merges.reduce(function(sum, m) { return sum + m.v + 5 }, 0) }
         D.DIRS.forEach(function(dir) {
             var s = D.slide(cells, dir), v
             if (!s.changed && cells.some(Boolean)) return
@@ -69,18 +37,60 @@
         return best || { v: 0, dir: 'left' }
     }
 
+    // The best order: where to go, with whom and in which formation.
+    function order(g, p, style) {
+        var pl = g.players[p], options = sets(pl.cells), foe = 1 - p, best = null
+        R.soil(g).forEach(function(t) {
+            if (!R.open(g, p, t)) return
+            var need = R.number(g, t), mine = t.owner === p, theirs = t.owner === foe, threat = R.near(t.id).some(function(n) { return g.tiles[n].owner === foe })
+            options.forEach(function(o) {
+                var sum = R.total(o.items), s
+                if (mine) {
+                    if (style.calm === 2 || !threat || t.unit.items.length >= C.squad) return
+                    s = W.defend * value(t) * Math.min(1, sum / Math.max(8, need)) * 0.6
+                } else if (theirs) {
+                    if (style.calm) return
+                    s = sum >= need * W.risk ? value(t) * (1 + W.deny) : sum > need ? value(t) * 0.5 : -1
+                } else {
+                    if (sum < need) return
+                    // A cell the rival can reach as well may be contested.
+                    var rival = R.open(g, foe, t) ? 0.75 : 1
+                    s = value(t) * rival
+                }
+                s -= (sum - (mine ? 0 : need)) * W.cost
+                if (style.blind) s = 1
+                if (style.wild) s = hash(g, p, t.id + o.cells[0] * 13)
+                if (!best || s > best.s) best = { s: s, cells: o.cells, tile: t.id }
+            })
+        })
+        if (!best || best.s <= 0) return { type: 'P_ORDER', cells: [] }
+        // Formations: a mix, so that the rival cannot read it.
+        var r = hash(g, p, 99), plan = style.plan || (r < W.guess[0] ? 'rush' : r < W.guess[0] + W.guess[1] ? 'wall' : 'ambush')
+        return { type: 'P_ORDER', cells: best.cells, tile: best.tile, plan: plan }
+    }
+
+    // Reagents: grow the biggest, fill a gap, keep a tonic for an attack.
+    function use(g, p, style) {
+        if (style.dry) return null
+        var pl = g.players[p], free = pl.cells.filter(function(c) { return !c }).length, top = -1
+        pl.cells.forEach(function(c, i) { if (c && (top < 0 || c.v > pl.cells[top].v)) top = i })
+        for (var i = 0; i < pl.items.length; i++) {
+            var n = pl.items[i]
+            if (n === 'catalyst' && top >= 0 && pl.cells[top].v * 2 <= C.maxValue) return { type: 'P_USE', item: i, cell: top }
+            if (n === 'pipette' && free) return { type: 'P_USE', item: i }
+            if (n === 'tonic' && !pl.tonic && pl.moves === 0) return { type: 'P_USE', item: i }
+            if (n === 'scalpel' && free && top >= 0 && pl.cells[top].v >= 16 && pl.moves === 0) return { type: 'P_USE', item: i, cell: top }
+        }
+        return null
+    }
+
     function choose(g, style) {
         style = style || {}
         var p = g.active, pl = g.players[p]
-        if (pl.moves < 1) return { type: 'P_END' }
-        var act = plan(g, p, style), set = function(mark) { return { type: 'P_WARM', mark: mark } }, put = act && { type: 'P_PLANT', cells: act.cells, tile: act.tile }
-        var fixed = style.mark !== undefined
-        if (fixed && pl.heat !== style.mark) return set(style.mark)
-        // The last move: whatever does not fit is better planted than lost.
-        if (pl.moves === 1 && !style.careless && put && R.spoiling(pl).length && pl.cells.filter(Boolean).length - act.cells.length < pl.cells.filter(Boolean).length) return put
-        if (put && act.s > (pl.moves > 2 ? W.go : W.last)) return put
-        if (!fixed && !style.tepid) { var mark = wish(g, p, style); if (mark !== pl.heat) return set(mark) }
-        return { type: 'P_SLIDE', dir: push(pl.cells, style).dir }
+        var item = use(g, p, style)
+        if (item) return item
+        if (pl.moves > 0) return { type: 'P_SLIDE', dir: push(pl.cells, style).dir }
+        return order(g, p, style)
     }
 
     window.petriBot = { choose: choose, sets: sets, weights: W }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=29">
+<link rel="stylesheet" href="petri/style.css?v=30">
 </head>
 <body>
 <section id="setup">
@@ -45,8 +45,7 @@
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
   <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <button type="button" id="climate"><b id="degrees"></b><span id="strong"></span><em id="soon"></em></button>
-  <div id="own-heat" class="dial" role="group" aria-label="Градусник твоей чашки"></div>
+  <div id="lab"><div id="shelf" role="group" aria-label="Реактивы"></div><div id="plans" class="dial" role="group" aria-label="Как пойдёт отряд" hidden></div><button type="button" id="skip">Не нападать</button></div>
   <div class="sr">
     <p id="status" role="status"></p>
     <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
@@ -54,14 +53,15 @@
 </main>
 
 <dialog id="rules" closedby="any" aria-labelledby="rules-title">
-  <h2 id="rules-title" tabindex="-1" autofocus>Как занять чашку</h2>
+  <h2 id="rules-title" tabindex="-1" autofocus>Как играть</h2>
   <ul>
-    <li><b>Цель:</b> набрать 9 звёзд раньше соседа. Обычная клетка стоит одну звезду, клетки среднего ряда по три.</li>
-    <li><b>Своя чашка</b> это 2048: смахни, и одинаковые числа срастутся.</li>
-    <li><b>Захват:</b> нажми до трёх грибов, чтобы их сумма была не меньше числа клетки рядом с твоей землёй, потом нажми на клетку. У соседа нужно собрать больше. Собрал ровно: ход бесплатный.</li>
-    <li><b>Градусник</b> решает, сколько грибов вырастет за сдвиг: один, два или три. Крутить можно сколько угодно.</li>
-    <li><b>Теснота:</b> в чашке остаётся 7 грибов. Лишние в конце хода сгниют, начиная с самых больших. Они заранее зелёные.</li>
-    <li><b>Плесень</b> после каждого раунда берёт соседнюю клетку с самым маленьким числом, она мигает зелёным. Чем больше грибов вы оба растите, тем жарче и тем она быстрее. Ей тоже нужно 9 звёзд.</li>
+    <li><b>Цель:</b> собрать 8 звёзд раньше соседа. Звёзды каждый раунд дают клетки в середине.</li>
+    <li><b>Лаборатория.</b> 4 раза смахни свою чашку: одинаковые числа срастутся, вырастет новый гриб.</li>
+    <li><b>Реактивы</b> лежат на полке под чашкой и тратятся бесплатно: катализатор удваивает гриб, скальпель режет пополам, пипетка капает 8, стимулятор усиливает отряд.</li>
+    <li><b>Приказ.</b> Нажми до трёх грибов, клетку рядом со своей землёй и выбери, как идти: натиск бьёт стену, стена бьёт засаду, засада бьёт натиск. Сосед свой приказ прячет.</li>
+    <li><b>Бой.</b> Приказы открываются вместе. Где встретились, там драка: побеждает сумма, у выбравшего верное построение она в полтора раза больше. Дикую клетку или плесень берёт сумма не меньше её числа.</li>
+    <li><b>Урожай.</b> Каждая твоя клетка что-то даёт: бульон гриб, склад реактив, середина звезду. Кто отстаёт по клеткам, получает реактив.</li>
+    <li><b>Плесень</b> раз в два раунда растёт к тому, у кого больше клеток.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -74,37 +74,42 @@
   <button type="button" class="close">Закрыть</button>
 </dialog>
 
+<dialog id="pass" aria-labelledby="pass-text">
+  <h2 id="pass-text"></h2>
+  <button type="button" id="pass-ok" class="main">Я готов</button>
+</dialog>
+
 <dialog id="over" aria-labelledby="over-title">
   <h2 id="over-title"></h2><div id="journal"></div><p id="over-text"></p>
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=29"></script>
-<script src="config/colony.js?v=29"></script>
-<script src="config/scene.js?v=29"></script>
-<script src="ui/lowPolyGL.js?v=29"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=29"></script>
-<script src="nursery/config.js?v=29"></script>
-<script src="nursery/icons.js?v=29"></script>
-<script src="nursery/music.js?v=29"></script>
-<script src="petri/config.js?v=29"></script>
-<script src="petri/dish.js?v=29"></script>
-<script src="petri/rules.js?v=29"></script>
-<script src="petri/battle.js?v=29"></script>
-<script src="petri/system.js?v=29"></script>
-<script src="petri/advice.js?v=29"></script>
-<script src="petri/bot.js?v=29"></script>
-<script src="petri/fluid.js?v=29"></script>
-<script src="petri/gl.js?v=29"></script>
-<script src="petri/models.js?v=29"></script>
-<script src="petri/sound.js?v=29"></script>
-<script src="petri/mascot.js?v=29"></script>
-<script src="petri/arena.js?v=29"></script>
-<script src="petri/table.js?v=29"></script>
-<script src="petri/view.js?v=29"></script>
-<script src="petri/room.js?v=29"></script>
-<script src="petri/journal.js?v=29"></script>
-<script src="petri/ui.js?v=29"></script>
-<script src="petri/main.js?v=29"></script>
+<script src="store/store.js?v=30"></script>
+<script src="config/colony.js?v=30"></script>
+<script src="config/scene.js?v=30"></script>
+<script src="ui/lowPolyGL.js?v=30"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=30"></script>
+<script src="nursery/config.js?v=30"></script>
+<script src="nursery/icons.js?v=30"></script>
+<script src="nursery/music.js?v=30"></script>
+<script src="petri/config.js?v=30"></script>
+<script src="petri/dish.js?v=30"></script>
+<script src="petri/rules.js?v=30"></script>
+<script src="petri/battle.js?v=30"></script>
+<script src="petri/system.js?v=30"></script>
+<script src="petri/advice.js?v=30"></script>
+<script src="petri/bot.js?v=30"></script>
+<script src="petri/fluid.js?v=30"></script>
+<script src="petri/gl.js?v=30"></script>
+<script src="petri/models.js?v=30"></script>
+<script src="petri/sound.js?v=30"></script>
+<script src="petri/mascot.js?v=30"></script>
+<script src="petri/arena.js?v=30"></script>
+<script src="petri/table.js?v=30"></script>
+<script src="petri/view.js?v=30"></script>
+<script src="petri/room.js?v=30"></script>
+<script src="petri/journal.js?v=30"></script>
+<script src="petri/ui.js?v=30"></script>
+<script src="petri/main.js?v=30"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
     'use strict'
     var raw = new URLSearchParams(location.search).get('seed'), seed = raw === null ? Date.now() >>> 0 : Number(raw)
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) seed = 42
-    var timer = null, stopped = false, pace = { P_SLIDE: 420, P_PLANT: 1050, P_WARM: 260 }, REST = 1100
+    var timer = null, stopped = false, pace = { P_SLIDE: 380, P_USE: 700, P_ORDER: 900 }
 
     store.resetState(seed)
     petriSystem.init()
@@ -23,12 +23,10 @@
     function schedule() {
         clearTimeout(timer)
         var g = store.state.petri
-        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : petriRules.moldy(g) > 4 ? 'battle' : 'prepare', challenge: g.round > 4 })
+        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : g.round > 8 ? 'battle' : 'prepare', challenge: g.round > 4 })
         if (stopped || g.phase !== 'play') return
-        // The moves are over: everybody looks at the last one, then the turn passes by itself. In a room the host does it.
-        if (g.players[g.active].moves < 1) { if (g.mode !== 'room' || petriRoom.role() === 0) timer = setTimeout(function act() { if (petriView.busy() && !document.hidden) timer = setTimeout(act, 150); else store.dispatch('P_END') }, REST); return }
         if (g.mode !== 'solo' || g.active !== 1) return
-        var a = petriBot.choose(g, petriUI.beginner() ? { wild: 1, lazy: 1, mark: 1 } : null)   // an easier rival until the first win
+        var a = petriBot.choose(g, petriUI.beginner() ? { wild: 1, lazy: 1, dry: 1 } : null)   // an easier rival until the first win
         timer = setTimeout(function act() {
             // The rival thinks only after the fight has been watched.
             if (petriView.busy()) { timer = setTimeout(act, 150); return }
