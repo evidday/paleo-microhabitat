@@ -2,36 +2,37 @@
 ;(function() {
     'use strict'
     var C = petriConfig, R = petriRules
-    var DYE = ['синими', 'жёлтыми', 'красными'], HUE = ['синие', 'жёлтые', 'красные']
+    var NAMES = { catalyst: 'Катализатор', scalpel: 'Скальпель', pipette: 'Пипетка', tonic: 'Стимулятор' }
+    var HELP = { catalyst: 'удваивает гриб', scalpel: 'режет гриб пополам', pipette: 'капает гриб 8', tonic: 'отряд сильнее в полтора раза' }
+    var PLANS = { rush: 'Натиск', wall: 'Стена', ambush: 'Засада' }
 
-    // 8×2 + 4: a mushroom in the colour of the shared dish counts twice.
-    function spell(list, heat) { return list.map(function(c) { return c.v + (R.worth(c, heat) > c.v ? '×' + C.double : '') }).join(' + ') }
+    function spell(list) { return list.map(function(c) { return c.v }).join(' + ') }
 
     // The verdict over every cell in reach while mushrooms are in hand. An empty text means "enough": the bold frame says it.
     function verdicts(g, p, list) {
         return R.soil(g).filter(function(t) { return R.open(g, p, t) }).map(function(t) {
-            var what = R.deed(g, p, list, t), sum = R.total(list, g.heat), n = R.number(g, t), text
-            if (t.owner === p) text = what ? n + ' + ' + sum + ' = ' + (n + sum) : ''
-            else if (t.unit) text = what ? sum + ' > ' + n : 'больше ' + n
-            else text = !what ? 'ещё ' + (n - sum) : R.exact(g, list, t) ? 'ровно!' : ''
+            var what = R.deed(g, p, list, t), sum = R.total(list), n = R.number(g, t), text
+            if (t.owner === p) text = 'в защиту'
+            else if (t.unit) text = sum + ' против ' + n
+            else text = what ? '' : 'ещё ' + (n - sum)
             return { tile: t.id, what: what, text: text }
         })
     }
-    // Every cell in reach that is not mine yet.
+    // Every cell a squad may go to.
     function open(g, p) {
-        return g.players[p].moves < 1 ? [] : R.soil(g).filter(function(t) { return t.owner !== p && R.open(g, p, t) }).map(function(t) { return t.id })
+        return g.players[p].sealed ? [] : R.soil(g).filter(function(t) { return R.open(g, p, t) && t.owner !== p }).map(function(t) { return t.id })
     }
 
     // One sensible thing to do now, in words and as a gesture. `quiz` is the same without the answer.
     function next(g, p) {
         var pl = g.players[p], a = petriBot.choose(g)
-        if (a.type === 'P_WARM') return { kind: 'warm', mark: a.mark, text: ['Остуди чашку до 10°: станет просторно', 'Поставь чашку на 25°: по два гриба за сдвиг', 'Нагрей чашку до 40°: по три гриба за сдвиг'][a.mark] }
-        if (a.type === 'P_SLIDE') return { kind: 'slide', dir: a.dir, text: 'Сдвинь чашку: одинаковые числа срастутся', quiz: 'Сдвигай чашку, копи большие числа' }
-        if (a.type !== 'P_PLANT') return { kind: 'end', text: '' }
-        var t = g.tiles[a.tile], list = a.cells.map(function(i) { return pl.cells[i] }), what = R.deed(g, p, list, t), n = R.number(g, t)
-        var task = what === 'attack' ? 'Выгони чужих: собери больше ' + n : what === 'clean' ? 'Раствори плесень: собери ' + n : what === 'add' ? 'Усиль свою клетку' : 'Займи клетку: собери ' + n
-        return { kind: 'plant', cue: { path: a.cells.map(function(i) { return { zone: 'dish', id: i } }).concat({ zone: 'field', id: a.tile }) }, text: task + '. Вот так: ' + spell(list, g.heat), quiz: task }
+        if (a.type === 'P_USE') return { kind: 'use', item: a.item, text: NAMES[pl.items[a.item]] + ': ' + HELP[pl.items[a.item]] + '. Нажми на него', quiz: 'Реактивы на полке помогают, нажми на любой' }
+        if (a.type === 'P_SLIDE') return { kind: 'slide', dir: a.dir, text: 'Смахни чашку: одинаковые числа срастутся. Сдвигов: ' + pl.moves, quiz: 'Копи числа: сдвигов ' + pl.moves }
+        if (!a.cells.length) return { kind: 'order', text: 'Сдвиги кончились. Выбери грибы и клетку или нажми «Не нападать»' }
+        var t = g.tiles[a.tile], list = a.cells.map(function(i) { return pl.cells[i] }), n = R.number(g, t)
+        var task = t.owner === p ? 'Укрепи свою клетку' : t.unit ? 'Нападай: у соседа ' + n : t.mold ? 'Раствори плесень: нужно ' + n : 'Займи клетку: нужно ' + n
+        return { kind: 'order', cue: { path: a.cells.map(function(i) { return { zone: 'dish', id: i } }).concat({ zone: 'field', id: a.tile }) }, text: task + '. Вот так: ' + spell(list), quiz: 'Отряд: до трёх грибов на одну клетку' }
     }
 
-    window.petriAdvice = { verdicts: verdicts, open: open, next: next, spell: spell, DYE: DYE, HUE: HUE }
+    window.petriAdvice = { verdicts: verdicts, open: open, next: next, spell: spell, NAMES: NAMES, HELP: HELP, PLANS: PLANS }
 })()

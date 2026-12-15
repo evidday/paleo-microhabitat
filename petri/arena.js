@@ -8,7 +8,9 @@
     function ease(k) { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k) }
     function mix(a, b, k) { return a + (b - a) * k }
     function uv(x, y) { return [x / R * 0.5 + 0.5, y / R * 0.5 + 0.5] }
-    function tint(owner, mask) { return owner === 2 ? [0.09, 0.09, 0.11] : M.tileTint(owner, mask)[0] }
+    // Halves of the dish show the sides: cream, violet, mold green. Grey mushrooms splash in the colour of their side.
+    var HALF = [[1, 0.9, 0.72], [0.74, 0.6, 0.96], [0.5, 0.66, 0.24]]
+    function tint(owner, mask) { return owner === 2 || !mask ? HALF[owner] : M.tileTint(0, mask)[0] }
 
     function init(e) {
         env = e; gl = e.gl; kit = e.kit; reduced = e.reduced
@@ -22,7 +24,7 @@
             force: force, list: list, fight: fight, t: now, clock: 0, speed: now - ended < 1500 ? 1.8 : 1,   // fights in a row go faster
             step: -1, fx: [], words: [], wordAt: 0, said: 0, freeze: 0, jolt: -9999, tick: 0,
             cast: fight.army.map(function(a, i) { return { blows: 0, drift: (i * 37 % 10 - 5) * 0.5 } }),
-            tints: main.map(function(x) { return tint(x.owner, x.mask) }), owners: main.map(function(x) { return x.owner })
+            tints: main.map(function(x) { return HALF[x.owner] }), owners: main.map(function(x) { return x.owner })
         }
         show.length = (fight.frames.length - 1) * C.battle.step * 1000
         // Light ones always stand on the left, dark ones on the right.
@@ -203,7 +205,7 @@
             else if (f.shot) gl.draw(kit.ball, { pos: [mix(f.x, f.tx, k), 0.5 + Math.sin(k * Math.PI) * 0.7, mix(f.y, f.ty, k)], scale: f.size, mul: f.colour })
             else gl.draw(kit.ball, { pos: [f.x + f.vx * k, 0.3 + f.up * k * (1 - k) * 2, f.y + f.vy * k], scale: f.size * (1 - k), mul: f.colour })
         })
-        gl.draw(kit.fieldGlass, { pos: [0, 0, 0], scale: R / 7.35, mode: 3, mul: [0.72, 0.82, 0.86], alpha: 0.8 })
+        gl.draw(kit.arenaGlass, { pos: [0, 0, 0], mode: 3, mul: [0.72, 0.82, 0.86], alpha: 0.8 })
         if (close) close()
 
         drawForces(ctx, canvas, rect, total, start, finished)

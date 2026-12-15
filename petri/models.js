@@ -226,9 +226,9 @@
         return geo
     }
 
-    // A square Petri dish with round corners: half sizes along x and z.
-    function tray(hx, hz) {
-        var glass = new Geometry(), agar = new Geometry(), n = 96, P = 7
+    // A square Petri dish with round corners: half sizes along x and z. The arena is a round one.
+    function tray(hx, hz, round) {
+        var glass = new Geometry(), agar = new Geometry(), n = 96, P = round ? 2 : 7
         // A point of the outline moved outwards by `out`, and its normal.
         function at(i, out, y) {
             var a = i / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), x = Math.sign(c) * Math.pow(Math.abs(c), 2 / P), z = Math.sign(s) * Math.pow(Math.abs(s), 2 / P)

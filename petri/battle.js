@@ -7,9 +7,9 @@
     function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) }
 
     // The thrown mushrooms against the ones on the cell: every one brings its own crowd in its own colour. Owner 2 is mold.
-    function muster(p, attack, foe, defend, heat) {
+    function muster(p, attack, foe, defend) {
         return [[p, attack], [foe, defend]].reduce(function(out, s, side) {
-            return out.concat(s[1].map(function(c, i) { return { id: side * 10 + i, owner: s[0], mask: c.c, share: petriRules.worth(c, heat), side: side, main: !i, crowd: s[1].length, core: false } }))
+            return out.concat(s[1].map(function(c, i) { return { id: side * 10 + i, owner: s[0], mask: c.c, share: c.v, side: side, main: !i, crowd: s[1].length, core: false } }))
         }, [])
     }
     // What the arena writes beside each side.
