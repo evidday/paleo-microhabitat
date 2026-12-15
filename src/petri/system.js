@@ -32,14 +32,14 @@
     function create(mode) {
         var g = {
             phase: 'play', mode: ['solo', 'hotseat', 'room'].indexOf(mode) < 0 ? 'solo' : mode, round: 1, active: 0, tiles: [], players: [], bases: C.bases.slice(), nextId: 0,
-            log: [], winner: null, cause: '', events: [], eventId: 0
+            heat: 1, log: [], winner: null, cause: '', events: [], eventId: 0
         }
         R.CELLS.forEach(function(at, i) { g.tiles.push({ id: i, x: at.x, z: at.z, kind: 'soil', type: C.types[i] || '', owner: -1, unit: null, food: null, mold: 0 }) })
         g.bases.forEach(function(id, p) {
             g.tiles[id].kind = 'mother'
             g.tiles[id].owner = p
             g.tiles[id].unit = { id: ++g.nextId, owner: p, items: [], core: true }
-            g.players.push({ cells: [], items: [], stars: 0, moves: 0, order: null, sealed: false, best: 0, taken: 0, kills: 0, lost: 0 })
+            g.players.push({ cells: [], items: [], stars: 0, moves: 0, plan: null, sealed: false, best: 0, taken: 0, kills: 0, lost: 0 })
             for (var i = 0; i < C.dishSize * C.dishSize; i++) g.players[p].cells.push(null)
             sprout(g, p); sprout(g, p); sprout(g, p)
         })
@@ -65,6 +65,8 @@
         emit(g, 'over', { winner: winner })
     }
 
+    // Who starts a round alternates, and so does who goes first in every step of the plans.
+    function first(g) { return (g.round + 1) % 2 }
     function startLab(g) {
         g.players[g.active].moves = C.pushes
         emit(g, 'turn', { owner: g.active, round: g.round })
@@ -85,15 +87,14 @@
     }
     // One fight, shown by the arena. Returns the side that wins; a draw goes to the second one, the defender.
     function fight(g, t, a, b) {
-        var pa = R.power(a.items, a.plan, b.plan, a.tonic), pb = R.power(b.items, b.plan, a.plan, b.tonic), win = pa > pb ? 0 : 1
-        emit(g, 'battle', { to: t.id, what: b.owner === 2 ? 'clean' : 'attack', plans: [a.plan || '', b.plan || ''], list: petriBattle.muster(a.owner, a.items, b.owner, b.items), force: [{ own: Math.round(pa), total: pa }, { own: Math.round(pb), total: pb + (win ? 0.001 : 0) }], winner: win })
+        var pa = R.power(a.items, 'attack', g.heat, a.tonic), pb = R.power(b.items, b.hold ? 'hold' : 'attack', g.heat, b.tonic), win = pa > pb ? 0 : 1
+        emit(g, 'battle', { to: t.id, what: b.owner === 2 ? 'clean' : 'attack', heat: g.heat, list: petriBattle.muster(a.owner, a.items, b.owner, b.items), force: [{ own: Math.round(pa), total: pa }, { own: Math.round(pb), total: pb + (win ? 0.001 : 0) }], winner: win })
         return win
     }
 
-    // Both orders open at once. Every cell somebody sent a squad to is settled on its own.
-    function resolve(g) {
-        var orders = g.players.map(function(pl, p) { return pl.order ? Object.assign({ owner: p }, pl.order) : null }), done = {}
-        emit(g, 'reveal', { orders: orders.map(function(o) { return o && { tile: o.tile, plan: o.plan, sum: R.total(o.items) } }) })
+    // One step of both plans. Every cell somebody sent a squad to is settled on its own.
+    function march(g, orders, step) {
+        var done = {}
         orders.forEach(function(o) {
             if (!o || done[o.tile]) return
             done[o.tile] = true
@@ -103,23 +104,39 @@
             if (home && !guests.length) { t.unit.items = t.unit.items.concat(home.items).sort(function(a, b) { return b.v - a.v }).slice(0, C.squad); emit(g, 'plant', { owner: mine, tile: t.id, unit: t.unit.id, what: 'add', sum: R.total(t.unit.items) }); return }
             var guest = guests[0]
             if (mine >= 0) {
-                var guard = { owner: mine, items: t.unit.items.concat(home ? home.items : []), plan: home ? home.plan : '', tonic: home && home.tonic }
+                var guard = { owner: mine, items: t.unit.items.concat(home ? home.items : []), hold: true, tonic: home && home.tonic }
                 if (fight(g, t, guest, guard) === 0) { kill(g, t, mine, guard.items); g.players[guest.owner].kills++; occupy(g, t, guest.owner, guest.items, 'attack') }
                 else { kill(g, t, guest.owner, guest.items); t.unit.items = guard.items.sort(function(a, b) { return b.v - a.v }).slice(0, C.squad) }
                 return
             }
-            // A free cell: if both came, they fight first, then the winner meets the wild guard.
+            // A free cell: if both came, they fight first, then the winner meets the wild guard. Heat helps against it too.
             var winner = guests[0]
             if (guests.length > 1) {
                 var w = fight(g, t, guests[0], guests[1])
                 winner = guests[w]
                 kill(g, t, guests[1 - w].owner, guests[1 - w].items)
             }
-            var need = R.number(g, t)
-            if (R.total(winner.items) >= need) { if (t.mold) emit(g, 'death', { tile: t.id, owner: 2, mask: 0, unit: -2 }); occupy(g, t, winner.owner, winner.items, t.mold ? 'clean' : 'take') }
+            if (R.power(winner.items, 'attack', g.heat, winner.tonic) >= R.number(g, t)) { if (t.mold) emit(g, 'death', { tile: t.id, owner: 2, mask: 0, unit: -2 }); occupy(g, t, winner.owner, winner.items, t.mold ? 'clean' : 'take') }
             else kill(g, t, winner.owner, winner.items)
         })
-        g.players.forEach(function(pl) { pl.order = null; pl.sealed = false })
+    }
+    // Both plans open at once and run step by step: first the thermostat, then the squads.
+    function resolve(g) {
+        var plans = g.players.map(function(pl) { return pl.plan || [] })
+        emit(g, 'reveal', { plans: plans.map(function(list) { return list.map(function(s) { return s.tile !== undefined ? { tile: s.tile, sum: R.total(s.items) } : s.mark !== undefined ? { mark: s.mark } : null }) }) })
+        for (var k = 0; k < C.steps; k++) {
+            var marks = plans.map(function(list) { return list[k] && list[k].mark !== undefined ? list[k].mark : -1 }).filter(function(m) { return m >= 0 })
+            if (marks.length) {
+                // Two hands on one thermostat: if they disagree, it stays in the middle.
+                var was = g.heat
+                g.heat = marks.length === 2 && marks[0] !== marks[1] ? 1 : marks[0]
+                emit(g, 'heat', { step: k, mark: g.heat, was: was })
+            }
+            var squads = plans.map(function(list, p) { var s = list[k]; return s && s.tile !== undefined ? Object.assign({ owner: p }, s) : null })
+            if (first(g)) squads.reverse()
+            march(g, squads, k)
+        }
+        g.players.forEach(function(pl) { pl.plan = null; pl.sealed = false })
     }
 
     // Every held cell gives something; whoever holds less gets a reagent to catch up.
@@ -153,6 +170,8 @@
         resolve(g)
         harvest(g)
         nature(g)
+        // The shared dish cools down to the middle mark: heat has to be planned every round anew.
+        if (C.settle && g.heat !== 1) { emit(g, 'heat', { step: -1, mark: 1, was: g.heat }); g.heat = 1 }
         var s = [g.players[0].stars, g.players[1].stars]
         if (Math.max(s[0], s[1]) >= C.goal || g.round >= C.maxRounds) {
             var a = s[0] * 100 + R.land(g, 0), b = s[1] * 100 + R.land(g, 1)
@@ -161,7 +180,7 @@
         }
         note(g)
         g.round++
-        g.active = 0
+        g.active = first(g)
         startLab(g)
     }
 
@@ -221,23 +240,29 @@
             emit(g, 'item', { owner: g.active, name: name, cell: a.cell })
         })
 
-        // The sealed order: up to three mushrooms, a cell and a formation. Or nothing at all.
+        // The sealed plan: up to three steps, each a squad going somewhere or a turn of the shared thermostat.
         on('P_ORDER', function(g, a) {
-            var p = g.active, pl = g.players[p], from = Array.isArray(a.cells) ? a.cells : []
+            var p = g.active, pl = g.players[p], steps = Array.isArray(a.steps) ? a.steps.slice(0, C.steps) : [], used = [], plan = []
             if (pl.sealed) return
-            if (from.length) {
-                var t = g.tiles[a.tile]
-                if (!Number.isInteger(a.tile) || !t || C.plans.indexOf(a.plan) < 0 || from.some(function(c, i) { return !pl.cells[c] || from.indexOf(c) !== i })) return
+            for (var k = 0; k < steps.length; k++) {
+                var s = steps[k] || {}
+                if (s.mark !== undefined) { if (!(s.mark in C.degrees) || !Number.isInteger(s.mark)) return; plan.push({ mark: s.mark }); continue }
+                var from = Array.isArray(s.cells) ? s.cells : []
+                if (!from.length) { plan.push(null); continue }
+                var t = g.tiles[s.tile]
+                if (!Number.isInteger(s.tile) || !t || from.some(function(c, i) { return !pl.cells[c] || from.indexOf(c) !== i || used.indexOf(c) >= 0 })) return
                 var items = from.map(function(c) { return { v: pl.cells[c].v, c: pl.cells[c].c } })
-                if (!R.deed(g, p, items, t) && !(t.unit && !t.unit.core && t.owner !== p && R.open(g, p, t))) return
-                from.forEach(function(c) { pl.cells[c] = null })
-                pl.order = { tile: a.tile, items: items, plan: a.plan, tonic: !!pl.tonic }
-                pl.tonic = false
+                if (!R.open(g, p, t) || items.length > C.squad || !t.unit && t.owner !== p && R.power(items, 'attack', 2) < R.number(g, t)) return
+                used = used.concat(from)
+                plan.push({ tile: s.tile, items: items, tonic: !!pl.tonic && !plan.some(function(x) { return x && x.tonic }) })
             }
+            used.forEach(function(c) { pl.cells[c] = null })
+            if (plan.some(function(x) { return x && x.tonic })) pl.tonic = false
+            pl.plan = plan
             pl.sealed = true
             pl.moves = 0
-            emit(g, 'seal', { owner: p, sent: !!from.length })
-            if (p === 0) { g.active = 1; startLab(g) }
+            emit(g, 'seal', { owner: p, steps: plan.length })
+            if (p === first(g)) { g.active = 1 - p; startLab(g) }
             else endRound(g)
         })
     }

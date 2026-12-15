@@ -2,8 +2,8 @@
 ;(function() {
     'use strict'
     var C = petriConfig, R = petriRules, A = petriAdvice
-    var shownTo = 0, chosen = [], aim = -1, tool = -1, toastTimer = null, opened = false, touch = null, idle = false, idleTimer = null, goalShown = 0, learned = {}
-    try { learned = JSON.parse(localStorage.getItem('petri-lessons-10') || '{}') } catch (e) {}
+    var shownTo = 0, chosen = [], draft = [], tool = -1, toastTimer = null, opened = false, touch = null, idle = false, idleTimer = null, goalShown = 0, learned = {}
+    try { learned = JSON.parse(localStorage.getItem('petri-lessons-11') || '{}') } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
     function game() { return store.state.petri }
@@ -15,7 +15,7 @@
         learned[key] = true
         keep()
     }
-    function keep() { try { localStorage.setItem('petri-lessons-10', JSON.stringify(learned)) } catch (e) {} }
+    function keep() { try { localStorage.setItem('petri-lessons-11', JSON.stringify(learned)) } catch (e) {} }
     // The only words on the table: they appear when the player asks about something, then leave.
     function note(text) {
         $('toast').textContent = text
@@ -49,7 +49,7 @@
         var g = game(), who = me()
         if (g.phase !== 'play') return { text: '' }
         if (!mine()) return { text: g.mode === 'room' || g.mode === 'hotseat' ? 'Ход соперника' : 'Доктор ' + C.doctors[g.active] + ' ' + BUSY[(g.round - 1) % BUSY.length] + '…' }
-        if (aim >= 0) return { text: 'Как пойдёт отряд? Натиск бьёт стену, стена бьёт засаду, засада бьёт натиск' }
+        if (draft.length && !chosen.length) { var last = draft[draft.length - 1]; return { text: last.mark !== undefined ? C.degrees[last.mark] + '° с этого шага: ' + A.HEAT[last.mark] : 'План: ' + draft.length + ' из ' + C.steps + '. Добавь шаг или отправь план' } }
         if (tool >= 0) return { text: 'Нажми на гриб: ' + A.HELP[g.players[who].items[tool]] }
         if (!learned.goal) return { text: 'Собери ' + C.goal + ' звёзд раньше соседа. Звёзды дают клетки в середине', cue: { path: [{ zone: 'field', id: 6 }] } }
         var step = A.next(g, who)
@@ -71,7 +71,8 @@
             news.seen = e.id
             var text = '', after = g.events[i + 1]
             function once(key, times, words) { if ((learned[key] || 0) < times) { learned[key] = (learned[key] || 0) + 1; keep(); text = words } }
-            if (e.kind === 'reveal') once('reveal', 3, 'Приказы открыты: ' + e.orders.map(function(o, p) { return (p === who ? 'ты: ' : 'сосед: ') + (o ? A.PLANS[o.plan] + ' ' + o.sum : 'дома') }).join(', '))
+            if (e.kind === 'reveal') once('reveal', 3, 'Планы открыты, шаги идут по очереди: ' + e.plans.map(function(list, p) { return (p === who ? 'ты ' : 'сосед ') + (list.map(stepName).join(', ') || 'дома') }).join('; '))
+            if (e.kind === 'heat' && e.step >= 0) once('heat', 3, C.degrees[e.mark] + '°: ' + A.HEAT[e.mark])
             if (e.kind === 'harvest' && e.owner === who && (e.stars || e.items.length)) once('harvest', 3, 'Урожай: ' + [e.stars ? '+' + e.stars + ' ★' : '', e.born.length ? '+' + e.born.length + ' ' + R.plural(e.born.length, 'гриб', 'гриба', 'грибов') : '', e.items.map(function(n) { return A.NAMES[n] }).join(', ')].filter(Boolean).join(', '))
             if (e.kind === 'death' && e.owner === who) once('lost', 2, 'Отряд проиграл: у соседа сила больше')
             if (e.kind === 'mold') once('rot', 2, 'Плесень растёт к тому, у кого больше клеток')
@@ -109,8 +110,22 @@
             shelf.append(b)
         })
         if (p.tonic) { var t = document.createElement('span'); t.textContent = 'Стимулятор выпит'; shelf.append(t) }
-        $('skip').hidden = !can || aim >= 0
-        $('plans').hidden = !can || aim < 0
+        // The plan being written: tap a step to take it back.
+        var list = $('steps')
+        list.textContent = ''
+        draft.forEach(function(s, k) {
+            var b = document.createElement('button')
+            b.type = 'button'
+            b.textContent = (k + 1) + '. ' + stepName(s)
+            b.title = 'Убрать шаг'
+            b.disabled = !can
+            b.addEventListener('click', function() { draft.splice(k, 1); render() })
+            list.append(b)
+        })
+        Array.from($('marks').children).forEach(function(b, i) { b.disabled = !can || draft.length >= C.steps; b.setAttribute('aria-pressed', g.heat === i) })
+        $('marks').hidden = !can
+        $('skip').hidden = !can
+        $('skip').textContent = draft.length ? 'Отправить план' : 'Отправить пустой план'
     }
 
     function carrying() { return !!(touch && touch.carry) }
@@ -120,12 +135,14 @@
         if (!g.players) return
         var who = me(), p = g.players[who], can = mine()
         if (!can || chosen.some(function(c) { return !p.cells[c] })) chosen = []
+        if (!can || draft.some(function(s) { return s.cells && s.cells.some(function(c) { return !p.cells[c] }) })) draft = []
         $('setup').hidden = true
         $('game').hidden = false
         petriView.sync(g, who)
         var step = lesson(), marks = targets(), fight = petriView.busy()
         petriView.open(can ? A.open(g, who) : [])
         petriView.mark(chosen, marks, carrying() ? null : step.cue)
+        petriView.reserve(reserved())
         $('say').textContent = fight ? '' : readNews(g, who) || step.text
         $('game').classList.toggle('fight', fight)
         tools(g, who, can)
@@ -162,7 +179,7 @@
     function slide(dir) {
         var g = game()
         if (!g.players || !mine() || !g.players[g.active].moves) return
-        chosen = []; aim = tool = -1
+        chosen = []; tool = -1
         learn('goal')
         practise('slide')
         send('P_SLIDE', { dir: dir })
@@ -177,18 +194,30 @@
         chosen = []
         render()
     }
-    function order(plan) {
-        var g = game()
+    // What a step says in the plan list.
+    var KINDS = { broth: 'бульон', store: 'склад', star: 'звезда' }
+    function stepName(s) {
+        if (s.mark !== undefined) return C.degrees[s.mark] + '°'
+        var t = game().tiles[s.tile], where = t.mold ? 'плесень' : t.owner >= 0 && t.owner !== game().active ? 'сосед' : t.owner === game().active ? 'своя' : KINDS[t.type] || 'клетка'
+        return (s.sum || R.total(s.items || [])) + ' → ' + where
+    }
+    function reserved() { return draft.reduce(function(all, s) { return all.concat(s.cells || []) }, []) }
+    function order() {
         if (!mine()) return
-        var cells = chosen, tile = aim
-        chosen = []; aim = -1
+        var steps = draft.map(function(s) { return s.mark !== undefined ? { mark: s.mark } : { cells: s.cells, tile: s.tile } })
+        chosen = []; draft = []
         learn('goal'); practise('order')
-        send('P_ORDER', plan ? { cells: cells, tile: tile, plan: plan } : { cells: [] })
+        send('P_ORDER', { steps: steps })
+    }
+    function addMark(mark) {
+        if (!mine() || draft.length >= C.steps) return
+        draft.push({ mark: mark })
+        render()
     }
     function tapDish(cell) {
         var g = game(), t = cell >= 0 && g.players[g.active].cells[cell], at = chosen.indexOf(cell)
         if (tool >= 0) { if (t) { send('P_USE', { item: tool, cell: cell }); tool = -1 } return }
-        aim = -1
+        if (reserved().indexOf(cell) >= 0) { note('Этот гриб уже в плане. Нажми на шаг, чтобы убрать его'); return }
         if (!t) chosen = []
         else if (at >= 0) chosen.splice(at, 1)
         else if (chosen.length >= C.squad) note('В отряде не больше трёх')
@@ -197,7 +226,13 @@
     }
     function tapField(id) {
         var g = game(), tile = g.tiles[id], mark = targets().find(function(m) { return m.tile === id })
-        if (mark && (mark.what || tile.unit)) { aim = id; render(); return }
+        if (mark && (mark.what || tile.unit || mark.hot)) {
+            if (draft.length >= C.steps) { note('В плане уже ' + C.steps + ' шага'); return }
+            draft.push({ cells: chosen.slice(), tile: id, sum: R.total(hand()) })
+            chosen = []
+            if (mark.hot) note('Хватит только в жару: поставь 40° раньше этого шага')
+            render(); return
+        }
         if (mark) note('Не хватает: ' + R.total(hand()) + ', нужно ' + R.number(g, tile))
         else if (chosen.length && tile.kind !== 'mother') note('Далеко. Отряд идёт только рядом с твоей землёй')
         else note(describe(tile, g.active))
@@ -272,7 +307,7 @@
             awake()
             if (petriView.busy()) { petriView.hurry(); return }
             if (dir) { e.preventDefault(); slide(dir) }
-            else if (e.code === 'Escape') { chosen = []; aim = tool = -1; render() }
+            else if (e.code === 'Escape') { chosen = []; tool = -1; render() }
         })
     }
 
@@ -321,19 +356,15 @@
         $('play').addEventListener('click', function() { start('solo') })
         $('music-toggle').addEventListener('click', nurseryMusic.toggle)
         nurseryMusic.notify()
-        C.plans.forEach(function(plan) {
+        C.degrees.forEach(function(d, i) {
             var b = document.createElement('button')
             b.type = 'button'
-            b.textContent = A.PLANS[plan]
-            b.addEventListener('click', function() { order(plan) })
-            $('plans').append(b)
+            b.textContent = d + '°'
+            b.setAttribute('aria-label', 'Шаг плана: поставить общую чашку на ' + d + '°, ' + A.HEAT[i])
+            b.addEventListener('click', function() { addMark(i) })
+            $('marks').append(b)
         })
-        var back = document.createElement('button')
-        back.type = 'button'
-        back.textContent = 'Отмена'
-        back.addEventListener('click', function() { aim = -1; render() })
-        $('plans').append(back)
-        $('skip').addEventListener('click', function() { order(null) })
+        $('skip').addEventListener('click', order)
         $('pass-ok').addEventListener('click', function() { $('pass').close(); render() })
         ;['left', 'up', 'down', 'right'].forEach(function(dir) { $('go-' + dir).addEventListener('click', function() { slide(dir) }) })
         bindScene()

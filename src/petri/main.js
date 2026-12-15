@@ -26,7 +26,7 @@
         if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : g.round > 8 ? 'battle' : 'prepare', challenge: g.round > 4 })
         if (stopped || g.phase !== 'play') return
         if (g.mode !== 'solo' || g.active !== 1) return
-        var a = petriBot.choose(g, petriUI.beginner() ? { wild: 1, lazy: 1, dry: 1 } : null)   // an easier rival until the first win
+        var a = petriBot.choose(g, petriUI.beginner() ? { wild: 1, lazy: 1, dry: 1, cool: 1 } : null)   // an easier rival until the first win
         timer = setTimeout(function act() {
             // The rival thinks only after the fight has been watched.
             if (petriView.busy()) { timer = setTimeout(act, 150); return }

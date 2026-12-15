@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=30">
+<link rel="stylesheet" href="petri/style.css?v=31">
 </head>
 <body>
 <section id="setup">
@@ -45,7 +45,7 @@
   <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button><button type="button" id="music-toggle"></button></nav>
   <p id="say" aria-live="polite"></p>
   <p id="toast" hidden></p>
-  <div id="lab"><div id="shelf" role="group" aria-label="Реактивы"></div><div id="plans" class="dial" role="group" aria-label="Как пойдёт отряд" hidden></div><button type="button" id="skip">Не нападать</button></div>
+  <div id="lab"><div id="shelf" role="group" aria-label="Реактивы"></div><div id="steps" role="list" aria-label="План"></div><div id="marks" class="dial" role="group" aria-label="Шаг: общий градусник"></div><button type="button" id="skip" class="main">Отправить план</button></div>
   <div class="sr">
     <p id="status" role="status"></p>
     <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
@@ -58,10 +58,12 @@
     <li><b>Цель:</b> собрать 8 звёзд раньше соседа. Звёзды каждый раунд дают клетки в середине.</li>
     <li><b>Лаборатория.</b> 4 раза смахни свою чашку: одинаковые числа срастутся, вырастет новый гриб.</li>
     <li><b>Реактивы</b> лежат на полке под чашкой и тратятся бесплатно: катализатор удваивает гриб, скальпель режет пополам, пипетка капает 8, стимулятор усиливает отряд.</li>
-    <li><b>Приказ.</b> Нажми до трёх грибов, клетку рядом со своей землёй и выбери, как идти: натиск бьёт стену, стена бьёт засаду, засада бьёт натиск. Сосед свой приказ прячет.</li>
-    <li><b>Бой.</b> Приказы открываются вместе. Где встретились, там драка: побеждает сумма, у выбравшего верное построение она в полтора раза больше. Дикую клетку или плесень берёт сумма не меньше её числа.</li>
+    <li><b>План.</b> До 4 шагов. Шаг это поход: нажми до трёх грибов и клетку рядом со своей землёй. Или поворот общего градусника: 10°, 25° или 40°. Сосед свой план прячет.</li>
+    <li><b>Шаги идут по очереди:</b> первый шаг у обоих, потом второй и дальше. Сначала градусник, потом походы.</li>
+    <li><b>Температура.</b> Жара даёт нападающим ×1,3, холод даёт ×1,3 защите. Если в одном шаге двое крутят в разные стороны, остаётся 25°. После раунда чашка остывает до 25°.</li>
+    <li><b>Бой.</b> Где встретились отряды, там драка: побеждает сила. Дикую клетку или плесень берёт сила не меньше её числа.</li>
     <li><b>Урожай.</b> Каждая твоя клетка что-то даёт: бульон гриб, склад реактив, середина звезду. Кто отстаёт по клеткам, получает реактив.</li>
-    <li><b>Плесень</b> раз в два раунда растёт к тому, у кого больше клеток.</li>
+    <li><b>Плесень</b> растёт к тому, у кого больше клеток: в жару каждый раунд, при 25° через раунд, в холод спит.</li>
   </ul>
   <button type="button" class="close main">Понятно</button>
 </dialog>
@@ -84,32 +86,32 @@
   <button type="button" id="again" class="main">Новая партия</button>
 </dialog>
 
-<script src="store/store.js?v=30"></script>
-<script src="config/colony.js?v=30"></script>
-<script src="config/scene.js?v=30"></script>
-<script src="ui/lowPolyGL.js?v=30"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=30"></script>
-<script src="nursery/config.js?v=30"></script>
-<script src="nursery/icons.js?v=30"></script>
-<script src="nursery/music.js?v=30"></script>
-<script src="petri/config.js?v=30"></script>
-<script src="petri/dish.js?v=30"></script>
-<script src="petri/rules.js?v=30"></script>
-<script src="petri/battle.js?v=30"></script>
-<script src="petri/system.js?v=30"></script>
-<script src="petri/advice.js?v=30"></script>
-<script src="petri/bot.js?v=30"></script>
-<script src="petri/fluid.js?v=30"></script>
-<script src="petri/gl.js?v=30"></script>
-<script src="petri/models.js?v=30"></script>
-<script src="petri/sound.js?v=30"></script>
-<script src="petri/mascot.js?v=30"></script>
-<script src="petri/arena.js?v=30"></script>
-<script src="petri/table.js?v=30"></script>
-<script src="petri/view.js?v=30"></script>
-<script src="petri/room.js?v=30"></script>
-<script src="petri/journal.js?v=30"></script>
-<script src="petri/ui.js?v=30"></script>
-<script src="petri/main.js?v=30"></script>
+<script src="store/store.js?v=31"></script>
+<script src="config/colony.js?v=31"></script>
+<script src="config/scene.js?v=31"></script>
+<script src="ui/lowPolyGL.js?v=31"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=31"></script>
+<script src="nursery/config.js?v=31"></script>
+<script src="nursery/icons.js?v=31"></script>
+<script src="nursery/music.js?v=31"></script>
+<script src="petri/config.js?v=31"></script>
+<script src="petri/dish.js?v=31"></script>
+<script src="petri/rules.js?v=31"></script>
+<script src="petri/battle.js?v=31"></script>
+<script src="petri/system.js?v=31"></script>
+<script src="petri/advice.js?v=31"></script>
+<script src="petri/bot.js?v=31"></script>
+<script src="petri/fluid.js?v=31"></script>
+<script src="petri/gl.js?v=31"></script>
+<script src="petri/models.js?v=31"></script>
+<script src="petri/sound.js?v=31"></script>
+<script src="petri/mascot.js?v=31"></script>
+<script src="petri/arena.js?v=31"></script>
+<script src="petri/table.js?v=31"></script>
+<script src="petri/view.js?v=31"></script>
+<script src="petri/room.js?v=31"></script>
+<script src="petri/journal.js?v=31"></script>
+<script src="petri/ui.js?v=31"></script>
+<script src="petri/main.js?v=31"></script>
 </body>
 </html>

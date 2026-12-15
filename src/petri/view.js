@@ -2,7 +2,7 @@
 ;(function() {
     'use strict'
     var C = petriConfig, M = petriModels, T = petriTable, N = C.dishSize, CELL = 1.36, ROW = 1.72, DISH = [3.15, 3.85], FIELD = [4.6, 6.85], LEAN = 0.5
-    var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['плесень спит', 'плесень ползёт', 'плесень бежит']
+    var INK = '#20262a', MOLD = [0.4, 0.56, 0.16], HEAT_INK = ['#1b4fd1', '#8a6400', '#c7240f'], HUES = ['холод, защита крепче', 'ровно', 'жара, атака сильнее']
     var gl = null, canvas, labels, ctx, game = null, viewer = 0, cache = {}, kit = {}, now = 0, before = 0
     var dishes = [{}, {}], sick = [[], []], ghosts = [], fx = [], seen = 0, seenStart = null
     var layout = null, chosen = [], targets = [], shake = -9999, cue = null, carry = null, ready = [], pools = {}, tick = 0, waiting = null
@@ -20,12 +20,12 @@
         var rect = canvas.getBoundingClientRect(), w = rect.width || 1, h = rect.height || 1, wide = w / h > 1.12
         var top = wide ? 46 : 66, bottom = 14, sin = Math.sin(gl.camera.pitch), box
         if (wide) {
-            layout = { wide: true, mine: { x: -6.5, z: -0.9, k: 1.15 }, field: { x: 2.6, z: 0 }, other: { x: 9, z: -5.2, k: 0.36 }, own: { x: -6.5, z: 5 }, shared: { x: 9.1, z: 6 } }
+            layout = { wide: true, mine: { x: -6.5, z: -0.9, k: 1.15 }, field: { x: 2.6, z: 0 }, other: { x: 9, z: -5.2, k: 0.36 }, own: { x: -6.5, z: 3.8 }, shared: { x: 9.1, z: 6 } }
             box = { w: 21.8, h: FIELD[1] * 2 * sin + 1, cx: 0.3, cz: -0.1 }
         } else {
             // A phone: the shared dish takes the whole width, my own one stands right under the thumb.
-            layout = { wide: false, mine: { x: 0, z: 12.3, k: 1.15 }, field: { x: 0, z: 0 }, other: { x: 4.75, z: 8.6, k: 0.2 }, own: { x: 0, z: 18.6 }, shared: { x: 0, z: 8.1 } }
-            box = { w: 9.9, h: 27.4 * sin, cx: 0, cz: 6.4 }
+            layout = { wide: false, mine: { x: 0, z: 12.3, k: 1.15 }, field: { x: 0, z: 0 }, other: { x: 4.75, z: 8.6, k: 0.2 }, own: { x: 0, z: 17 }, shared: { x: 0, z: 8.1 } }
+            box = { w: 9.9, h: 30.2 * sin, cx: 0, cz: 7.8 }
         }
         var px = Math.min(w / box.w, (h - top - bottom) / box.h)
         gl.camera.zoom = w / px / 2
@@ -168,8 +168,8 @@
         }
         if (e.kind === 'heat') {
             fx.push({ kind: 'text', zone: 'hex', at: [0, 0], t: now, life: 1900, text: C.degrees[e.mark] + '°: ' + HUES[e.mark], colour: HEAT_INK[e.mark], big: true })
-            petriSound.play('belly', e.id)
-            talk(1 - e.owner, e.mark > e.was ? 'hot' : 'cold', 300, true)
+            if (e.step < 0) fx.pop()
+            else { petriSound.play('belly', e.id); talk(viewer, e.mark > e.was ? 'hot' : 'cold', 300, true) }
         }
         // The biggest mushrooms of a hot crowd go off with a green puff.
         if (e.kind === 'spoil') {
@@ -203,10 +203,12 @@
             talk(e.owner, e.what === 'clean' ? 'clean' : e.what === 'attack' ? 'fight' : 'eat', 450)
         }
         // Both orders open at once: where every squad went and how.
-        if (e.kind === 'reveal') e.orders.forEach(function(o, p) {
-            if (!o) return
-            var to = game.tiles[o.tile]
-            fx.push({ kind: 'text', zone: 'hex', at: [to.x, to.z], t: now + p * 250, life: 1900, text: petriAdvice.PLANS[o.plan] + ' ' + o.sum, colour: p ? '#5a3590' : INK, big: true })
+        if (e.kind === 'reveal') e.plans.forEach(function(list, p) {
+            list.forEach(function(s, k) {
+                if (!s || s.tile === undefined) return
+                var to = game.tiles[s.tile]
+                fx.push({ kind: 'text', zone: 'hex', at: [to.x, to.z], t: now + k * 500 + p * 200, life: 1600, text: (k + 1) + ': ' + s.sum, colour: p ? '#5a3590' : INK, big: true })
+            })
         })
         if (e.kind === 'harvest') {
             var base = game.tiles[game.bases[e.owner]]
@@ -293,7 +295,8 @@
     }
     function dishSprite(p, s, k) {
         if (carry && p === viewer && carry.cells.indexOf(s.cell) >= 0) return
-        var g = group(p), at = cellAt(p, s.col, s.row), born = s.born ? back((now - s.born) / 220) : 1, scale = size(s.v) * 0.95 * g.k * k * Math.max(0, born)
+        // Mushrooms already in the plan wait small, ready to march.
+        var g = group(p), at = cellAt(p, s.col, s.row), born = s.born ? back((now - s.born) / 220) : 1, scale = size(s.v) * 0.95 * g.k * k * Math.max(0, born) * (p === viewer && booked.indexOf(s.cell) >= 0 ? 0.62 : 1)
         if (scale <= 0.01) return
         var pop = s.pop && now > s.pop ? Math.max(0, 1 - (now - s.pop) / 260) : 0, flash = s.flash && now > s.flash ? Math.max(0, 1 - (now - s.flash) / 200) * 0.55 : 0
         var picked = p === viewer && chosen.indexOf(s.cell) >= 0
@@ -305,7 +308,7 @@
         var o = { pos: [at.x + cold * g.k, -0.2 * g.k + hop, at.z], scale: scale * (1 + pop * 0.22), lean: LEAN, flash: flash, stretch: [1 + pop * 0.1, 0.84 - pop * 0.1, 1 + pop * 0.1] }
         gl.draw(figure(p, s.c, s.v), o)
     }
-    var canAct = function() { return true }
+    var canAct = function() { return true }, booked = []
 
     // Icy, clear and warm glass.
     var GLASS = [[0.5, 0.76, 0.98], [0.72, 0.8, 0.83], [1, 0.56, 0.34]], warmth = { field: 1, 0: 1, 1: 1 }
@@ -501,7 +504,7 @@
         drawFx()
         drawCarry()
         ;[0, 1].forEach(function(p) { var g = group(p); gl.draw(kit.dishGlass, { pos: [g.x, 0, g.z], scale: g.k, mode: 3, mul: glass(p, 1), alpha: 0.9 }) })
-        gl.draw(kit.fieldGlass, { pos: [layout.field.x, 0, layout.field.z], mode: 3, mul: glass('field', 1), alpha: 0.9 })
+        gl.draw(kit.fieldGlass, { pos: [layout.field.x, 0, layout.field.z], mode: 3, mul: glass('field', game.heat === undefined ? 1 : game.heat), alpha: 0.9 })
         drawLabels()
         drawCue()
     }
@@ -548,6 +551,7 @@
         carry: function(c) { carry = c },
         open: function(list) { ready = list },
         setCanAct: function(fn) { canAct = fn },
+        reserve: function(list) { booked = list },
         point: function(zone, id) {
             if (zone === 'own' || zone === 'shared') { var w = gl.project([layout[zone].x, 0, layout[zone].z]), b = canvas.getBoundingClientRect(); return { x: w.x + b.left, y: w.y + b.top } }
             var at = zone === 'dish' ? cellAt(viewer, id % N, Math.floor(id / N)) : hexAt(game.tiles[id].x, game.tiles[id].z), q = gl.project([at.x, 0.2, at.z]), r = canvas.getBoundingClientRect()

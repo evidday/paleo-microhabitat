@@ -32,10 +32,12 @@
         return sum < need ? null : t.mold ? 'clean' : 'take'
     }
 
-    // Strength in a fight: the sum, more if the formation beats the other one, more on a tonic.
-    function power(list, plan, other, tonic) {
-        return total(list) * (plan && C.beats[plan] === other ? C.edge : 1) * (tonic ? C.tonic : 1)
+    // Strength in a fight: the sum; heat helps who attacks, cold helps who holds; a tonic helps anyone.
+    function power(list, role, heat, tonic) {
+        return total(list) * (role === 'attack' && heat === 2 || role === 'hold' && heat === 0 ? C.edge : 1) * (tonic ? C.tonic : 1)
     }
+    // Mold moves at the end of a round when the temperature lets it.
+    function moldTurn(g) { var every = C.moldPace[g.heat]; return every > 0 && g.round % every === 0 }
 
     // Where mold goes: next to itself, the leader's weakest cell first, then the weakest free one.
     function creep(g) {
@@ -45,13 +47,13 @@
             var score = (t.owner === lead ? -1000 : t.owner >= 0 ? 500 : 0) + number(g, t) + (g.round % 2 ? t.id : -t.id) * 0.001
             if (!best || score < best.score) best = { to: t.id, score: score }
         })
-        return best && g.round % C.moldEvery === 0 ? [best.to] : []
+        return best && moldTurn(g) ? [best.to] : []
     }
 
     function plural(n, one, few, many) { var a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many }
 
     window.petriRules = {
         CELLS: CELLS, near: near, mirror: mirror, soil: soil, land: land, moldy: moldy, total: total, number: number,
-        open: open, deed: deed, power: power, creep: creep, plural: plural
+        open: open, deed: deed, power: power, moldTurn: moldTurn, creep: creep, plural: plural
     }
 })()

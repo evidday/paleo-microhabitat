@@ -11,7 +11,9 @@ function colony(g, tile, owner, values) { var t = g.tiles[tile]; t.owner = owner
 function wild(g, tile, need) { var t = g.tiles[tile]; t.owner = -1; t.mold = 0; t.unit = null; t.food = { id: ++id, need: need } }
 function filled(pl) { return pl.cells.filter(Boolean).length }
 function orders(a, b) { store.dispatch('P_ORDER', a); store.dispatch('P_ORDER', b) }
-var NONE = { cells: [] }, A = C.bases[0], B = C.bases[1], mineNear = R.near(A)[0], theirNear = R.near(B)[0]
+var NONE = { steps: [] }
+function go(cells, tile) { return { cells: cells, tile: tile } }
+var A = C.bases[0], B = C.bases[1], mineNear = R.near(A)[0], theirNear = R.near(B)[0]
 
 // --- my dish: 2048
 var s = D.slide(row([2, 2, 4, null]), 'left')
@@ -37,31 +39,36 @@ g = fresh(3)
 ok(g.tiles.length === 13 && R.soil(g).length === 11 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return t.type === m.type && (!t.food || t.food.need === m.food.need) }), 'Thirteen mirrored cells, the same for both sides')
 ok(g.tiles[6].mold === C.moldStart && g.tiles[6].type === 'star', 'Mold sits on the middle star')
 wild(g, mineNear, 12); g.players[0].cells = row([8, 4, 2, 2])
-store.dispatch('P_ORDER', { cells: [3], tile: mineNear, plan: 'rush' }); ok(!g.players[0].sealed, 'A squad too small for a wild cell is refused')
-store.dispatch('P_ORDER', { cells: [0, 1], tile: theirNear, plan: 'rush' }); ok(!g.players[0].sealed, 'A far cell is out of reach')
-store.dispatch('P_ORDER', { cells: [0, 1, 2, 3], tile: mineNear, plan: 'rush' }); ok(!g.players[0].sealed, 'Four do not fit')
-store.dispatch('P_ORDER', { cells: [0, 1], tile: mineNear, plan: 'rush' })
+store.dispatch('P_ORDER', { steps: [go([3], mineNear)] }); ok(!g.players[0].sealed, 'A squad too small for a wild cell even in the heat is refused')
+store.dispatch('P_ORDER', { steps: [go([0, 1], theirNear)] }); ok(!g.players[0].sealed, 'A far cell is out of reach')
+store.dispatch('P_ORDER', { steps: [go([0, 1, 2, 3], mineNear)] }); ok(!g.players[0].sealed, 'Four do not fit')
+store.dispatch('P_ORDER', { steps: [go([0], mineNear), go([0, 1], mineNear)] }); ok(!g.players[0].sealed, 'One mushroom cannot march twice')
+store.dispatch('P_ORDER', { steps: [go([0, 1], mineNear)] })
 ok(g.players[0].sealed && g.active === 1 && filled(g.players[0]) === 2 && g.players[1].moves === C.pushes, 'The order is sealed and the turn passes')
 store.dispatch('P_ORDER', NONE)
-ok(g.tiles[mineNear].owner === 0 && R.number(g, g.tiles[mineNear]) === 12 && g.round === 2 && g.active === 0, 'Orders open at the end of the round, the cell is taken')
+ok(g.tiles[mineNear].owner === 0 && R.number(g, g.tiles[mineNear]) === 12 && g.round === 2 && g.active === 1, 'Orders open at the end of the round, the cell is taken, the other one starts the next round')
 
-// --- fights
+// --- fights and the shared temperature
 function fightCase(mine, theirs, home, plans) {
     // Cell 5 sits between a cell of mine below it and a cell of theirs above it.
     var g = fresh(4), t = 5
     colony(g, R.near(5).find(function(n) { return n > 6 }), 0, [4]); colony(g, R.near(5).find(function(n) { return n < 5 }), 1, [4])
     if (home) colony(g, t, 1, home); else wild(g, t, 4)
     g.players[0].cells = row(mine); g.players[1].cells = row(theirs)
-    orders({ cells: mine.map(function(v, i) { return i }), tile: t, plan: plans[0] }, theirs.length ? { cells: theirs.map(function(v, i) { return i }), tile: t, plan: plans[1] } : NONE)
+    function steps(list, p) { return (plans[p] || []).map(function(s) { return s === 'go' ? go(list.map(function(v, i) { return i }), t) : { mark: s } }) }
+    orders({ steps: steps(mine, 0) }, theirs.length ? { steps: steps(theirs, 1) } : { steps: (plans[1] || []).filter(function(s) { return s !== 'go' }).map(function(s) { return { mark: s } }) })
     return g.tiles[t].owner
 }
-ok(fightCase([16], [8], null, ['wall', 'wall']) === 0 && fightCase([8], [16], null, ['wall', 'wall']) === 1, 'Two squads on a free cell: the bigger sum wins')
-ok(fightCase([8], [10], null, ['rush', 'wall']) === 0, 'The winning formation counts one and a half times')
-ok(fightCase([8], [8], null, ['wall', 'wall']) === 1, 'A draw goes to the second squad')
-ok(fightCase([16], [], [12], ['rush', '']) === 0 && fightCase([8], [], [12], ['rush', '']) === 1, 'Against a garrison the sum must be bigger')
-ok(fightCase([16], [4], [12], ['rush', 'rush']) === 1, 'Help that comes home joins the defence')
-g = fresh(5); colony(g, mineNear, 0, [8]); g.players[0].cells = row([4, 2]); orders({ cells: [0, 1], tile: mineNear, plan: 'wall' }, NONE)
+ok(fightCase([16], [8], null, [['go'], ['go']]) === 0 && fightCase([8], [16], null, [['go'], ['go']]) === 1, 'Two squads on a free cell: the bigger sum wins')
+ok(fightCase([8], [8], null, [['go'], ['go']]) === 1, 'A draw goes to the second squad')
+ok(fightCase([16], [], [12], [['go'], []]) === 0 && fightCase([8], [], [12], [['go'], []]) === 1, 'Against a garrison the sum must be bigger')
+ok(fightCase([12], [], [10], [['go'], [0]]) === 1 && fightCase([12], [], [10], [['go'], []]) === 0, 'Cold turned in the same step helps the defence')
+ok(fightCase([12], [], [14], [[2, 'go'], []]) === 0 && fightCase([12], [], [14], [['go', 2], []]) === 1, 'Heat helps only the steps after it')
+ok(fightCase([12], [], [14], [[2, 'go'], [0]]) === 1, 'Two hands turning different ways leave it in the middle')
+g = fresh(5); colony(g, mineNear, 0, [8]); g.players[0].cells = row([4, 2]); orders({ steps: [go([0, 1], mineNear)] }, NONE)
 ok(R.number(g, g.tiles[mineNear]) === 14, 'A squad sent home strengthens the cell')
+g = fresh(5); wild(g, 10, 12); g.players[0].cells = row([8, 2]); orders({ steps: [{ mark: 2 }, go([0, 1], 10)] }, NONE)
+ok(g.tiles[10].owner === 0 && g.heat === 1, 'In the heat 10 takes a wild 12, and the dish cools down after the round')
 var honest = 0, fights = 0
 ;[[[8], [2]], [[8, 8], [8, 4]], [[16, 4, 2], [8, 8, 4]], [[32], [8, 8, 8]], [[64, 2], [2]], [[16, 16, 2], [32]]].forEach(function(m) {
     function side(list) { return list.map(function(n) { return { v: n, c: D.hue(n) } }) }
@@ -78,8 +85,10 @@ ok(filled(g.players[0]) === 1 && g.players[0].stars === 1 && g.players[1].items.
 var store1 = R.soil(g).find(function(t) { return t.type === 'store' }); colony(g, store1.id, 0, [8]); g.players[0].items = []
 orders(NONE, NONE); ok(g.round === 3 && g.players[0].items.length === 1, 'A store hands out a reagent every second round')
 g = fresh(7); colony(g, 5, 0, [8]); colony(g, 7, 1, [4]); colony(g, 3, 0, [2])
-g.round = C.moldEvery - 1; ok(!R.creep(g).length, 'Mold rests in odd rounds')
-g.round = C.moldEvery; ok(R.creep(g)[0] === 3, 'and grows towards the leader, to the weakest cell')
+g.heat = 0; ok(!R.creep(g).length, 'Mold sleeps in the cold')
+g.heat = 1; g.round = 1; ok(!R.creep(g).length, 'rests every second round at 25')
+g.heat = 2; ok(R.creep(g).length === 1, 'runs every round in the heat')
+g.heat = 1; g.round = 2; ok(R.creep(g)[0] === 3, 'and grows towards the leader, to the weakest cell')
 
 // --- the end
 g = fresh(8); g.players[0].stars = C.goal - 1; colony(g, 5, 0, [8]); orders(NONE, NONE)
@@ -92,7 +101,7 @@ fs.readdirSync(path.join(src, 'petri')).filter(function(f) { return /\.js$/.test
     var text = fs.readFileSync(path.join(src, 'petri', f), 'utf8')
     ok(text.indexOf('Math.random') < 0 && !/^\s*(import|export)\s/m.test(text) && (f === 'main.js' || text.indexOf('Date.now') < 0), f + ': no random, no modules, no clock')
 })
-ok(fs.readFileSync(path.join(src, 'petri', 'bot.js'), 'utf8').indexOf('.order') < 0, 'The bot never reads a sealed order')
+ok(!/\.plan\b/.test(fs.readFileSync(path.join(src, 'petri', 'bot.js'), 'utf8')), 'The bot never reads a sealed plan')
 
 // --- matches
 function able(cells) { return D.DIRS.filter(function(d) { return !cells.some(Boolean) || D.slide(cells, d).changed || D.jammed(cells) }) }
@@ -130,11 +139,11 @@ ok(Math.abs(wins[0] - wins[1]) < matches * 0.15, 'The first and the second playe
 ok(back > behind * 0.2, 'Whoever is behind halfway still wins sometimes (' + back + ' of ' + behind + ')')
 rounds.sort(function(a, b) { return a - b })
 console.log('matches', matches, 'wins first/second/draw', wins[0] + '/' + wins[1] + '/' + wins[3], 'rounds min/median/max', rounds[0], rounds[rounds.length >> 1], rounds[rounds.length - 1], 'comebacks', back + '/' + behind)
-;[['never fights the rival', { calm: 1 }, 0.5], ['plants anywhere', { wild: 1 }, 0.6], ['avoids fusing', { lazy: 1 }, 0.6], ['never uses reagents', { dry: 1 }, 0.6], ['pushes the own dish anyhow', { push: true }, -1], ['always rushes', { plan: 'rush' }, -1], ['is the first rival of a newcomer', { wild: 1, lazy: 1, dry: 1 }, 0.7]].forEach(function(x) {
+;[['never fights the rival', { calm: 1 }, 0.5], ['plants anywhere', { wild: 1 }, 0.6], ['avoids fusing', { lazy: 1 }, 0.6], ['never uses reagents', { dry: 1 }, 0.6], ['pushes the own dish anyhow', { push: true }, -1], ['never touches the thermostat', { cool: 1 }, -1], ['is the first rival of a newcomer', { wild: 1, lazy: 1, dry: 1, cool: 1 }, 0.7]].forEach(function(x) {
     var won = 0, lost = 0
     for (var i = 1; i <= matches; i++) { var w = play(i, i % 2, x[1]).winner; if (w === 1 - i % 2) won++; else if (w === i % 2) lost++ }
     console.log('  a bot that ' + x[0] + ' wins ' + lost + ', loses ' + won + ', neither ' + (matches - won - lost))
-    // A fixed formation and random pushes are measured, not required: humans read each other, bots do not.
+    // The thermostat and random pushes are measured, not required: the bot uses the thermostat badly, people may not.
     if (x[2] >= 0) ok(won > lost && won > matches * x[2], 'The decision matters: a bot that ' + x[0])
 })
 console.log(passed + ' passed, ' + failed + ' failed')
