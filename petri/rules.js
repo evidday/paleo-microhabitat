@@ -23,6 +23,13 @@
     // Where a mushroom from a dish column enters the table.
     function gate(p, column) { var x = (column - (C.dishSize - 1) / 2) * 2.3; return p ? { x: -x, z: -HALF[1] + 0.3 } : { x: x, z: HALF[1] - 0.3 } }
 
+    // Cells that leave together with this one.
+    function flock(cells, cell) {
+        var m = cells[cell]
+        if (!m || m.v > C.flock) return m ? [cell] : []
+        return cells.map(function(x, i) { return x && x.v === m.v ? i : -1 }).filter(function(i) { return i >= 0 })
+    }
+
     // Chances of blue, yellow and red newborns at a temperature between 0 and 1.
     function chances(heat) {
         var blue = Math.max(0, 1 - heat * 2), red = Math.max(0, heat * 2 - 1), yellow = 1 - blue - red, s = C.grow.stray
@@ -43,7 +50,7 @@
     function rushing(g) { return g.time >= C.length - C.rush }
 
     window.petriRules = {
-        CELLS: CELLS, HALF: HALF, mirror: mirror, soil: soil, land: land, under: under, gate: gate,
+        CELLS: CELLS, HALF: HALF, mirror: mirror, soil: soil, land: land, under: under, gate: gate, flock: flock,
         chances: chances, between: between, favourite: favourite, heatOf: heatOf, strength: strength, hunger: hunger, rushing: rushing
     }
 })()
