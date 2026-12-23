@@ -2,57 +2,75 @@
 ;(function() {
     'use strict'
 
-    // Colour bits. A colour shows how big the number is, like in 2048, and means nothing else.
-    var SHIELD = 1, BRAWL = 2, SPIT = 4, HEAL = 8
+    // Colour bits. Fusing joins the bits, exactly like paints: 2 | 4 is orange.
+    var BLUE = 1, RED = 2, YELLOW = 4
 
     window.petriConfig = {
-        SHIELD: SHIELD, BRAWL: BRAWL, SPIT: SPIT, HEAL: HEAL,
-        classes: [SHIELD, BRAWL, SPIT],
+        BLUE: BLUE, RED: RED, YELLOW: YELLOW,
+        primaries: [BLUE, RED, YELLOW],
 
-        // --- a round: lab, secret order, battles, harvest ---
-        pushes: 4,               // pushes of the own dish per round
-        squad: 3,                // mushrooms in one order; also the most a cell holds
-        goal: 8,                 // stars that win
-        maxRounds: 14,           // then whoever has more stars, then more cells
+        tick: 0.05,              // seconds in one simulation step
+        length: 150,             // seconds in a match
+        rush: 30,                // the last seconds, when everything grows twice as fast
+
+        // Species. hp and hit multiply the number, speed is cells per second, reach is in table units.
+        // `beats` is the colour this pure one is strong against; `power` is what a mix can do.
+        kinds: {
+            1: { name: 'Толстяк', tint: '#2468ff', hp: 1.65, hit: 0.78, speed: 0.95, reach: 0.8, beats: 2, does: 'медленный, очень живучий' },
+            2: { name: 'Таран', tint: '#f2301f', hp: 1.1, hit: 1.25, speed: 1.85, reach: 0.8, beats: 4, does: 'быстрый, больно бьёт' },
+            4: { name: 'Плевака', tint: '#ffc917', hp: 0.75, hit: 0.8, speed: 1.2, reach: 2.4, beats: 1, does: 'стреляет издалека' },
+            6: { name: 'Бомба', tint: '#ff7a12', hp: 0.9, hit: 0, speed: 1.7, reach: 0.8, power: 'boom', does: 'добегает и взрывается' },
+            5: { name: 'Лекарь', tint: '#17b35c', hp: 1, hit: 0.45, speed: 1.15, reach: 2.4, power: 'heal', does: 'лечит своих' },
+            3: { name: 'Гипнотизёр', tint: '#a03cf0', hp: 0.9, hit: 0.9, speed: 1.3, reach: 0.8, power: 'charm', does: 'побеждённый встаёт за него' },
+            7: { name: 'Радуга', tint: '#ffffff', hp: 0.82, hit: 0.95, speed: 1.4, reach: 0.8, power: 'split', does: 'погибая, рассыпается на троих' }
+        },
+        counter: 2.2,            // damage of a pure colour against the one it beats
+
+        // --- fighting ---
+        taste: 0.9,              // how much closer a convenient enemy seems
+        blow: 0.7,               // seconds between two blows
+        bite: 0.22,              // a blow takes this part of the attacker's number
+        sight: 2.7,              // how far a mushroom notices an enemy
+        boom: { radius: 1.9, hit: 1.15 },
+        heal: 0.15,              // a healer gives back this part of its own number per blow
+        charm: 0.35,             // how much of the beaten one gets up on the other side
+        mother: { hp: 200, hit: 4, reach: 2.5 },
 
         // --- my dish: 2048 ---
         dishSize: 4,
-        odds: [[70, 2], [95, 4], [100, 8]],   // cumulative % and the number of a newborn
-        hues: { 2: 0, 4: SHIELD, 8: SPIT, 16: BRAWL, 32: SPIT | BRAWL, 64: SHIELD | SPIT | BRAWL },
-        maxValue: 512,
-
-        // --- reagents: kept on the shelf beside the dish, used for free ---
-        shelf: 3,
-        reagents: ['catalyst', 'scalpel', 'pipette', 'tonic'],
-        pipette: 8,              // the mushroom a pipette drops into the dish
-        tonic: 1.5,              // a squad on a tonic is so much stronger in its next fight
-
-        // --- the plan: three steps, both plans run step by step at once ---
-        steps: 4,
-        // --- the shared temperature: heat helps who attacks, cold helps who holds, and sets the pace of mold ---
-        degrees: [10, 25, 40],
-        edge: 1.3,               // how much heat helps an attack and cold a defence
-        settle: true,            // after every round the shared dish returns to 25 degrees
-        moldPace: [0, 2, 1],     // mold spreads every so many rounds at every mark; 0 means it sleeps
-
-        // --- the shared dish: 11 free cells between two mothers ---
-        rows: [3, 2, 3, 2, 3],
-        bases: [11, 1],
-        hex: 1.56,
-        // What every cell gives at the end of a round. The same for both sides, mirrored.
-        types: { 0: 'broth', 2: 'broth', 10: 'broth', 12: 'broth', 3: 'broth', 9: 'broth', 4: 'store', 8: 'store', 5: 'star', 6: 'star', 7: 'star' },
-        // The wild guard of every free cell, by the same table.
-        guards: { broth: [8, 12, 16], store: [16, 20, 24], star: [28, 32, 36] },
-        storeEvery: 2,           // a store hands out a reagent every so many rounds
-        moldStart: 32,           // mold sits on the middle star at the start
-
-        battle: {
-            radius: 4.6, step: 0.1, maxTime: 5, pause: 0.45, reach: 0.8, spitRange: 2.9, speed: 2.2,
-            hit: 0.27, maxSquad: 7
+        maxValue: 1024,
+        startWith: 5,
+        // Growth at both ends of the thermostat; everything between is mixed in proportion.
+        grow: {
+            every: [1.9, 0.82],                   // seconds between newborns, cold and hot
+            four: [0.8, 0.12],                    // chance that a newborn is a 4 instead of a 2
+            lucky: 0.04,                          // chance of an 8 at any temperature
+            mercy: 0.4,                           // how much faster the side without a single hex grows
+            stray: 0.1                            // chance of a colour that does not belong here
         },
 
-        palette: { 1: '#2468ff', 2: '#f2301f', 4: '#ffc917', 8: '#14b866' },
-        broth: '#f0c98a', rot: '#5f8f2a',
+        // --- the shared dish: 13 hexes, two of them hold the mothers ---
+        rows: [3, 2, 3, 2, 3],
+        bases: [11, 1],
+        middle: 6,
+        hex: 1.56,
+        bloom: 2.1,              // seconds between blooms of a random hex
+        bloomValue: { side: 2, middle: 4 },
+
+        // --- vials with mutagen ---
+        vial: { first: 14, every: [15, 21], frost: 4, rain: 5 },
+        surprises: ['rain', 'double', 'giant', 'clone', 'frost', 'rainbow'],
+
+        // --- the rival: seconds between actions, how full a dish it tolerates, how often it reads the player,
+        // and how much slower its dish grows ---
+        levels: [
+            { pace: 1.25, full: 12, big: 4, wits: 0, lag: 1.5 },
+            { pace: 0.95, full: 11, big: 8, wits: 0.3, lag: 1.3 },
+            { pace: 0.75, full: 11, big: 8, wits: 0.6, lag: 1.18 },
+            { pace: 0.6, full: 10, big: 8, wits: 0.8, lag: 1 },
+            { pace: 0.48, full: 10, big: 16, wits: 1, lag: 1 },
+            { pace: 0.38, full: 9, big: 32, wits: 1, lag: 1 }
+        ],
 
         doctors: ['Рыжиков', 'Синявкин']
     }
