@@ -27,22 +27,27 @@
         counter: 2.2,            // damage of a pure colour against the one it beats
 
         // --- fighting ---
+        // Size and pace: 8 is ordinary, every doubling from there is slower by this power of two and fours are quicker.
+        // Newborn twos are clumsy babies, so a good swarm is grown and not just let out.
+        nimble: { walk: 0.25, blow: 0.36, from: 4, baby: 0.85 },
         taste: 0.9,              // how much closer a convenient enemy seems
         blow: 0.7,               // seconds between two blows
         bite: 0.22,              // a blow takes this part of the attacker's number
+        greed: 1.2,              // how much closer a free hex seems than the rival's mother
         sight: 2.7,              // how far a mushroom notices an enemy
         boom: { radius: 1.9, hit: 1.15 },
         heal: 0.15,              // a healer gives back this part of its own number per blow
         charm: 0.35,             // how much of the beaten one gets up on the other side
-        mother: { hp: 200, hit: 4, reach: 2.5 },
+        mother: { hp: 140, hit: 2, reach: 2.5 },
 
         // --- my dish: 2048 ---
         dishSize: 4,
         maxValue: 1024,
         startWith: 5,
+        flock: 4,                // up to this number a tap releases everybody of the same number at once
         // Growth at both ends of the thermostat; everything between is mixed in proportion.
         grow: {
-            every: [1.9, 0.82],                   // seconds between newborns, cold and hot
+            every: [1.9, 0.92],                   // seconds between newborns, cold and hot
             four: [0.8, 0.12],                    // chance that a newborn is a 4 instead of a 2
             lucky: 0.04,                          // chance of an 8 at any temperature
             mercy: 0.4,                           // how much faster the side without a single hex grows
@@ -63,13 +68,14 @@
 
         // --- the rival: seconds between actions, how full a dish it tolerates, how often it reads the player,
         // and how much slower its dish grows ---
+        appetite: [4, 8, 16, 32],                 // from what number it attacks; changes in the course of a match
         levels: [
-            { pace: 1.25, full: 12, big: 4, wits: 0, lag: 1.5 },
-            { pace: 0.95, full: 11, big: 8, wits: 0.3, lag: 1.3 },
-            { pace: 0.75, full: 11, big: 8, wits: 0.6, lag: 1.18 },
-            { pace: 0.6, full: 10, big: 8, wits: 0.8, lag: 1 },
-            { pace: 0.48, full: 10, big: 16, wits: 1, lag: 1 },
-            { pace: 0.38, full: 9, big: 32, wits: 1, lag: 1 }
+            { pace: 1.25, full: 12, wits: 0, lag: 1.9 },
+            { pace: 0.95, full: 11, wits: 0.3, lag: 1.55 },
+            { pace: 0.75, full: 11, wits: 0.6, lag: 1.3 },
+            { pace: 0.6, full: 10, wits: 0.8, lag: 1.12 },
+            { pace: 0.48, full: 10, wits: 1, lag: 1.06 },
+            { pace: 0.38, full: 9, wits: 1, lag: 1 }
         ],
 
         doctors: ['Рыжиков', 'Синявкин']

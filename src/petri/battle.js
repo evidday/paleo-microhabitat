@@ -11,6 +11,8 @@
         g.units.push(u)
         return u
     }
+    // How quick a mushroom of this size is: 8 is the middle.
+    function quick(v, power) { return v < C.nimble.from ? C.nimble.baby : Math.pow(2, (3 - Math.log2(v)) * power) }
     function width(v) { return 0.3 + Math.log2(v) * 0.055 }
 
     // Where to go when nobody is around: a vial, the nearest hex that is not mine, the rival's mother.
@@ -29,7 +31,7 @@
         })
         g.vials.forEach(function(v) { var t = g.tiles[v.tile]; offer(far(u, t) * 0.55, t.x, t.z, -1) })
         var m = g.tiles[g.bases[1 - u.o]]
-        offer(far(u, m) + (open ? 1.8 : 0), m.x, m.z, -1)
+        offer(far(u, m) + (open ? C.greed : 0), m.x, m.z, -1)
         // A healer walks behind the nearest friend.
         if (K[u.c].power === 'heal') {
             var friend = null
@@ -41,7 +43,7 @@
     }
 
     function walk(u, x, z, dt) {
-        var d = Math.hypot(x - u.x, z - u.z), step = K[u.c].speed * dt
+        var d = Math.hypot(x - u.x, z - u.z), step = K[u.c].speed * quick(u.v, C.nimble.walk) * dt
         if (d < 0.05) return
         u.x += (x - u.x) / d * Math.min(step, d)
         u.z += (z - u.z) / d * Math.min(step, d)
@@ -69,13 +71,13 @@
             var hurt = null
             g.units.forEach(function(w) { if (w.o === u.o && w.id !== u.id && w.n > 0 && w.n < w.v * 0.95 && far(u, w) < k.reach + 0.4 && (!hurt || w.n / w.v < hurt.n / hurt.v)) hurt = w })
             if (hurt) {
-                if (u.cool <= 0) { hurt.n = Math.min(hurt.v, hurt.n + u.v * C.heal); u.cool = C.blow; emit(g, 'heal', { a: u.id, b: hurt.id }) }
+                if (u.cool <= 0) { hurt.n = Math.min(hurt.v, hurt.n + u.v * C.heal); u.cool = C.blow / quick(u.v, C.nimble.blow); emit(g, 'heal', { a: u.id, b: hurt.id }) }
                 return
             }
         }
         if (foe && near <= k.reach + width(foe.v)) {
             if (u.cool > 0) return
-            u.cool = C.blow
+            u.cool = C.blow / quick(u.v, C.nimble.blow)
             if (k.power === 'boom') { blast(g, u, 1, emit); u.n = 0; u.by = -1; return }
             foe.n -= u.v * C.bite * k.hit * R.strength(u.c, foe.c) / K[foe.c].hp
             foe.by = u.id
@@ -86,7 +88,7 @@
         var m = g.tiles[g.bases[1 - u.o]]
         if (far(u, m) <= k.reach + 0.75) {
             if (u.cool > 0) return
-            u.cool = C.blow
+            u.cool = C.blow / quick(u.v, C.nimble.blow)
             if (k.power === 'boom') { blast(g, u, 1, emit); u.n = 0; u.by = -1; return }
             g.players[1 - u.o].hp -= u.v * C.bite * k.hit
             emit(g, 'blow', { a: u.id, b: -1 - (1 - u.o) })
@@ -162,5 +164,5 @@
         bury(g, emit)
     }
 
-    window.petriBattle = { step: step, enlist: enlist, width: width }
+    window.petriBattle = { step: step, enlist: enlist, width: width, quick: quick }
 })()

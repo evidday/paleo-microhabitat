@@ -3,7 +3,7 @@
 ;(function() {
     'use strict'
     var C = petriConfig, R = petriRules, D = petriDish, STEP = 24, TURN = 32
-    var touch = null, noteUntil = 0, noteText = '', opened = false, last = '', memory = { wins: 0, found: [], push: 0, send: 0, heat: 0 }
+    var touch = null, noteUntil = 0, noteText = '', opened = false, last = '', memory = { wins: 0, found: [], push: 0, send: 0, heat: 0, flock: 0 }
     try { Object.assign(memory, JSON.parse(localStorage.getItem('petri-lab') || '{}')) } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
@@ -27,6 +27,7 @@
     function send(cell) {
         var m = playing() && mine().cells[cell]
         if (!m) return
+        if (!memory.flock && m.v === C.flock && R.flock(mine().cells, cell).length > 1) { memory.flock = 1; note('Четвёрки бегут роем и бьют чаще!') }
         petriRoom.dispatch('P_SEND', { o: me(), cell: cell })
         memory.send++
         keep()

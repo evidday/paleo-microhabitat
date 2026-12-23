@@ -6,7 +6,8 @@ var fs = require('fs'), path = require('path'), src = path.join(__dirname, '..',
 var C = petriConfig, D = petriDish, R = petriRules, B = petriBattle, passed = 0, failed = 0, id = 90000, none = function() {}
 function ok(value, text) { if (value) passed++; else { failed++; console.log('FAIL:', text) } }
 function near(a, b) { return Math.abs(a - b) < 1e-9 }
-function fresh(seed, level) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START', { mode: 'solo', level: level === undefined ? 3 : level }); return store.state.petri }
+// Without a level the match is an equal one, as between friends.
+function fresh(seed, level) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START', { mode: level === undefined ? 'room' : 'solo', level: level || 0 }); return store.state.petri }
 function row(list) { var cells = list.map(function(m) { return m && { id: ++id, v: m[0], c: m[1] } }); while (cells.length < 16) cells.push(null); return cells }
 function filled(pl) { return pl.cells.filter(Boolean).length }
 // Runs only the fighting part until somebody is gone or the seconds are over.
@@ -57,6 +58,15 @@ for (var i = 0; i < 1400; i++) B.step(g, C.tick, none)
 ok(R.land(g, 0) > 6 && g.players[1].hp < C.mother.hp, 'Left alone, it takes the hexes and goes for the mother')
 g = alone(5); g.tiles[9].owner = 1; B.enlist(g, 0, 8, RED, g.tiles[9].x, g.tiles[9].z); B.enlist(g, 1, 8, BLUE, g.tiles[9].x + 0.8, g.tiles[9].z); B.step(g, C.tick, none)
 ok(g.tiles[9].owner === 1, 'A hex with an enemy on it cannot be taken')
+
+// --- small and big ones
+ok(B.quick(4, C.nimble.blow) > 1 && B.quick(8, 1) === 1 && B.quick(64, C.nimble.blow) < B.quick(16, C.nimble.blow) && B.quick(2, C.nimble.blow) < 1, 'Fours are quick, big ones slow, twos are babies')
+g = alone(18); g.players[0].cells = row([[2, RED], [4, RED], [2, BLUE], [8, RED], [8, BLUE], [2, YELLOW]])
+store.dispatch('P_SEND', { o: 0, cell: 0 }); ok(g.units.length === 3 && g.units.every(function(u) { return u.v === 2 }) && g.players[0].sent === 3, 'Small ones leave as a flock of the same number')
+store.dispatch('P_SEND', { o: 0, cell: 3 }); ok(g.units.length === 4 && g.players[0].cells[4].v === 8, 'Big ones leave one by one')
+function crowd(small, big) { var g = alone(19), i; for (i = 0; i < big[0] / small[0]; i++) B.enlist(g, 0, small[0], small[1], (i - 3) * 0.6, 1.2); B.enlist(g, 1, big[0], big[1], 0, -0.8); fight(g, 60); return side(g, 0) - side(g, 1) }
+ok(crowd([4, RED], [32, RED]) > -12, 'A flock is a match for a giant of the same sum')
+ok(crowd([4, RED], [32, 6]) < crowd([4, RED], [32, RED]), 'A bomb is the answer to a flock')
 
 // --- species
 ;[[RED, YELLOW], [YELLOW, BLUE], [BLUE, RED]].forEach(function(x) {
@@ -129,14 +139,14 @@ function play(seed, styles, level, record) {
 var matches = +process.argv[2] || 100, wins = [0, 0, 0], ends = { mother: 0, time: 0 }, times = [], back = 0, behind = 0, endless = 0
 for (seed = 1; seed <= matches; seed++) {
     var record = seed <= 3 ? [] : null
-    g = play(seed, [{}, {}], 3, record)
+    g = play(seed, [{}, {}], undefined, record)
     if (g.phase !== 'over') { endless++; continue }
     wins[g.winner < 0 ? 2 : g.winner]++; ends[g.cause]++; times.push(Math.round(g.time))
     if (Math.abs(g.early) === 1 && g.winner >= 0) { behind++; if ((g.early > 0 ? 0 : 1) !== g.winner) back++ }
     if (record) {
         delete g.early
         var end = JSON.stringify(g), at = 0
-        fresh(seed, 3)
+        fresh(seed)
         for (i = 0; i < C.length / C.tick + 5 && store.state.petri.phase === 'play'; i++) { store.tick(); while (at < record.length && record[at][0] === i) { store.dispatch(record[at][1].type, record[at][1]); at++ } petriSystem.update(C.tick) }
         ok(JSON.stringify(store.state.petri) === end, 'Replay is identical, seed ' + seed)
     }
@@ -148,12 +158,12 @@ ok(ends.mother > matches * 0.2 && ends.time > matches * 0.1, 'Both ways to win h
 ok(back > behind * 0.2, 'Whoever is behind at 40 seconds still wins sometimes (' + back + ' of ' + behind + ')')
 console.log('matches', matches, 'first/second/draw', wins.join('/'), 'ends', JSON.stringify(ends), 'seconds min/median/max', times[0], times[times.length >> 1], times[times.length - 1], 'comebacks', back + '/' + behind)
 
-// Habits against a careful bot. `limit` is the largest share of wins allowed; 1 means only measured.
-;[['always keeps the cold', { heat: 0.05 }, 0.5], ['always keeps the middle', { heat: 0.5 }, 0.6], ['always keeps the heat', { heat: 0.95 }, 0.5], ['never looks at the rival', { wits: 0 }, 1], ['sends small ones', { big: 4 }, 0.5], ['waits for 32', { big: 32 }, 1], ['never mixes on purpose', { pure: 1 }, 1], ['avoids fusing', { lazy: 1 }, 0.2]].forEach(function(x) {
+// Habits against a careful bot: the largest and the smallest share of wins allowed; 1 means only measured.
+;[['always keeps the cold', { heat: 0.05 }, 0.5], ['always keeps the middle', { heat: 0.5 }, 0.6], ['always keeps the heat', { heat: 0.95 }, 0.5], ['never looks at the rival', { wits: 0 }, 1], ['swarms with small ones', { big: 4 }, 0.62, 0.36], ['waits for 32', { big: 32 }, 0.64, 0.38], ['never mixes on purpose', { pure: 1 }, 1], ['avoids fusing', { lazy: 1 }, 0.45]].forEach(function(x) {
     var won = 0
-    for (var i = 1; i <= matches; i++) { var p = i % 2, w = play(2000 + i, p ? [{}, x[1]] : [x[1], {}], 3).winner; if (w === p) won++ }
+    for (var i = 1; i <= matches; i++) { var p = i % 2, w = play(2000 + i, p ? [{}, x[1]] : [x[1], {}]).winner; if (w === p) won++ }
     console.log('  a bot that ' + x[0] + ' wins ' + won + ' of ' + matches)
-    if (x[2] < 1) ok(won <= matches * x[2], 'The decision matters: a bot that ' + x[0])
+    if (x[2] < 1) ok(won <= matches * x[2] && won >= matches * (x[3] || 0), 'The decision matters: a bot that ' + x[0])
 })
 // The ladder: an average player against every level.
 var ladder = C.levels.map(function(l, level) { var won = 0; for (var i = 1; i <= matches / 2; i++) if (play(5000 + i, [{ level: 1, wits: 0, big: 8 }, { level: level }], level).winner === 0) won++; return won })

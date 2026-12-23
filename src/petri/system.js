@@ -143,14 +143,16 @@
             r.merges.forEach(function(m) { pl.best = Math.max(pl.best, m.v); if (m.mixed) pl.mixes++ })
             emit(g, 'slide', { o: a.o, moves: r.moves, merges: r.merges })
         })
-        // A mushroom leaves the dish and enters the table on the side where it stood.
+        // A mushroom leaves the dish and enters the table on the side where it stood. Small ones leave as a flock.
         on('P_SEND', function(g, pl, a) {
             var m = pl.cells[a.cell]
             if (!m) return
-            var at = R.gate(a.o, a.cell % C.dishSize), u = B.enlist(g, a.o, m.v, m.c, at.x, at.z)
-            pl.cells[a.cell] = null
-            pl.sent++
-            emit(g, 'send', { o: a.o, cell: a.cell, unit: u.id })
+            R.flock(pl.cells, a.cell).forEach(function(cell) {
+                var at = R.gate(a.o, cell % C.dishSize), one = pl.cells[cell], u = B.enlist(g, a.o, one.v, one.c, at.x, at.z)
+                pl.cells[cell] = null
+                pl.sent++
+                emit(g, 'send', { o: a.o, cell: cell, unit: u.id })
+            })
         })
         on('P_HEAT', function(g, pl, a) {
             if (typeof a.heat === 'number' && a.heat >= 0 && a.heat <= 1) pl.heat = Math.round(a.heat * 100) / 100

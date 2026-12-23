@@ -116,7 +116,7 @@
         var hit = since(now, s.hit, 380), blow = since(now, s.lunge && s.lunge.t, 260), puff = since(now, s.puff, 260), born = since(now, s.born, 260), patch = since(now, s.patch, 500)
         var hop = 0, roll = 0, sx = 1, sy = 1, x = s.x, z = s.z, scale = env.size(u.v) * 1.06 * (0.78 + 0.22 * Math.max(0, u.n) / u.v) * (s.from ? s.small : 1) * (s.born ? back(born) : 1)
         if (!reduced && !frozen) {
-            if (moving) { hop = Math.abs(Math.sin(now / 92 + id)) * 0.2; roll = Math.sin(now / 92 + id) * 0.17 }
+            if (moving) { var step = now / 92 * petriBattle.quick(u.v, 0.5) + id; hop = Math.abs(Math.sin(step)) * 0.2; roll = Math.sin(step) * 0.17 }
             else { sy = 1 + Math.sin(now / 180 + id) * 0.04; sx = 2 - sy }
             if (hit < 1) { var j = Math.pow(1 - hit, 2) * Math.cos(hit * 15) * 0.42; sy *= 1 - j; sx *= 1 + j * 0.6 }
             if (blow < 1) { var b = Math.sin(blow * Math.PI); x += s.lunge.x * b * 0.5; z += s.lunge.z * b * 0.5; hop += b * 0.25; roll += (id % 2 ? 1 : -1) * b * 0.5 }

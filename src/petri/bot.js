@@ -48,8 +48,8 @@
         if (Math.abs(want - pl.heat) > 0.12) return { type: 'P_HEAT', o: p, heat: want }
 
         if (move && move.fuse && !style.lazy) return { type: 'P_SLIDE', o: p, dir: move.dir }
-        // Enough grown: attack. Later in the match it waits for bigger ones.
-        var big = (style.big || L.big) * (g.time > 70 ? 2 : 1)
+        // Enough grown: attack. Sometimes it swarms, sometimes it saves up for giants.
+        var big = style.big || C.appetite[Math.floor(hash(Math.floor(g.time / 30) + g.mood, p + 21) * C.appetite.length)]
         if (top && (top.v >= big || list.length >= L.full)) return send(top)
         if (move && list.length > 4 && !style.lazy) return { type: 'P_SLIDE', o: p, dir: move.dir }
         return null

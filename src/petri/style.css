@@ -58,6 +58,7 @@ dialog li{margin-bottom:6px}
 #recipes i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;vertical-align:-4px;font:400 14px/1 Russo,sans-serif}
 #recipes{padding:0;list-style:none;display:grid;gap:8px}
 #recipes li{display:grid;grid-template-columns:148px minmax(0,1fr);align-items:center;gap:10px;margin:0;line-height:1.25}
+#recipes li:nth-child(-n+3){grid-template-columns:26px minmax(0,1fr)}
 .mix{display:inline-flex;align-items:center;gap:5px}
 #recipes .mix i{width:26px;height:26px}
 .mix b{font:400 16px/1 Russo,sans-serif}
