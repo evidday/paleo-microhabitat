@@ -1,59 +1,49 @@
-// The shared dish: 13 hexes, two of them hold the mothers. Pure queries, no state writes.
+// The table and the thermostat. Pure queries, no state writes.
+// Coordinates belong to the first player: the own side has positive z.
 ;(function() {
     'use strict'
-    var C = petriConfig, W = Math.sqrt(3) * C.hex, NEAR = []
+    var C = petriConfig, W = Math.sqrt(3) * C.hex, HALF = [4.35, 6.7]
 
-    // Cells are listed so that cell i and the same cell from the end are mirror images.
+    // Hexes are listed so that hex i and the same one from the end are mirror images.
     var CELLS = (function() {
         var out = []
         C.rows.forEach(function(n, r) { for (var i = 0; i < n; i++) out.push({ x: W * (i - (n - 1) / 2), z: 1.5 * C.hex * (r - (C.rows.length - 1) / 2) }) })
         return out
     })()
-    CELLS.forEach(function(a, i) { NEAR.push(CELLS.map(function(b, j) { return j }).filter(function(j) { return j !== i && Math.hypot(a.x - CELLS[j].x, a.z - CELLS[j].z) < W * 1.1 })) })
 
-    function near(id) { return NEAR[id] }
     function mirror(id) { return CELLS.length - 1 - id }
     function soil(g) { return g.tiles.filter(function(t) { return t.kind === 'soil' }) }
     function land(g, p) { return soil(g).filter(function(t) { return t.owner === p }).length }
-    function moldy(g) { return soil(g).filter(function(t) { return t.mold }).length }
-    function total(list) { return list.reduce(function(sum, c) { return sum + c.v }, 0) }
-    // The number written on a cell: its garrison, its wild guard or its mold.
-    function number(g, t) { return t.unit && !t.unit.core ? total(t.unit.items) : t.mold || (t.food ? t.food.need : 0) }
-
-    // A player may send a squad to an own cell or to any cell next to the own land.
-    function open(g, p, t) { return t.kind === 'soil' && (t.owner === p || near(t.id).some(function(n) { return g.tiles[n].owner === p })) }
-
-    // What a squad does on a cell if nobody else comes: take, clean, attack, reinforce or nothing.
-    function deed(g, p, list, t) {
-        if (!list.length || list.length > C.squad || !open(g, p, t)) return null
-        if (t.owner === p) return 'add'
-        var sum = total(list), need = number(g, t)
-        if (t.unit) return 'attack'
-        return sum < need ? null : t.mold ? 'clean' : 'take'
+    // The hex under a point, or null between the hexes.
+    function under(g, x, z) {
+        var best = null, bd = W * W * 0.27
+        g.tiles.forEach(function(t) { var d = (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z); if (d < bd) { bd = d; best = t } })
+        return best
     }
+    // Where a mushroom from a dish column enters the table.
+    function gate(p, column) { var x = (column - (C.dishSize - 1) / 2) * 2.3; return p ? { x: -x, z: -HALF[1] + 0.3 } : { x: x, z: HALF[1] - 0.3 } }
 
-    // Strength in a fight: the sum; heat helps who attacks, cold helps who holds; a tonic helps anyone.
-    function power(list, role, heat, tonic) {
-        return total(list) * (role === 'attack' && heat === 2 || role === 'hold' && heat === 0 ? C.edge : 1) * (tonic ? C.tonic : 1)
+    // Chances of blue, yellow and red newborns at a temperature between 0 and 1.
+    function chances(heat) {
+        var blue = Math.max(0, 1 - heat * 2), red = Math.max(0, heat * 2 - 1), yellow = 1 - blue - red, s = C.grow.stray
+        function dirty(k) { return k * (1 - s * 3) + s }
+        return { 1: dirty(blue), 4: dirty(yellow), 2: dirty(red) }
     }
-    // Mold moves at the end of a round when the temperature lets it.
-    function moldTurn(g) { var every = C.moldPace[g.heat]; return every > 0 && g.round % every === 0 }
+    function between(pair, heat) { return pair[0] + (pair[1] - pair[0]) * heat }
+    // The colour a temperature is about.
+    function favourite(heat) { return heat < 0.3 ? C.BLUE : heat > 0.7 ? C.RED : C.YELLOW }
+    function heatOf(colour) { return colour === C.BLUE ? 0.05 : colour === C.RED ? 0.95 : 0.5 }
 
-    // Where mold goes: next to itself, the leader's weakest cell first, then the weakest free one.
-    function creep(g) {
-        var lead = land(g, 0) === land(g, 1) ? -1 : land(g, 0) > land(g, 1) ? 0 : 1, best = null
-        soil(g).forEach(function(t) {
-            if (t.mold || !near(t.id).some(function(n) { return g.tiles[n].mold })) return
-            var score = (t.owner === lead ? -1000 : t.owner >= 0 ? 500 : 0) + number(g, t) + (g.round % 2 ? t.id : -t.id) * 0.001
-            if (!best || score < best.score) best = { to: t.id, score: score }
-        })
-        return best && moldTurn(g) ? [best.to] : []
+    function strength(a, b) { return C.kinds[a].beats === b ? C.counter : 1 }
+    // Whoever has fewer hexes grows faster, so a lost battle is not a lost match. A beginner's rival grows slower.
+    function hunger(g, p) {
+        var behind = Math.max(0, land(g, 1 - p) - land(g, p)) / (CELLS.length - 2)
+        return (1 - C.grow.mercy * behind) * (g.mode === 'solo' && p === 1 ? C.levels[Math.min(C.levels.length - 1, g.level)].lag : 1)
     }
-
-    function plural(n, one, few, many) { var a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many }
+    function rushing(g) { return g.time >= C.length - C.rush }
 
     window.petriRules = {
-        CELLS: CELLS, near: near, mirror: mirror, soil: soil, land: land, moldy: moldy, total: total, number: number,
-        open: open, deed: deed, power: power, moldTurn: moldTurn, creep: creep, plural: plural
+        CELLS: CELLS, HALF: HALF, mirror: mirror, soil: soil, land: land, under: under, gate: gate,
+        chances: chances, between: between, favourite: favourite, heatOf: heatOf, strength: strength, hunger: hunger, rushing: rushing
     }
 })()
