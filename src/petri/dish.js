@@ -1,41 +1,39 @@
-// My dish: nine places where equal mushrooms fuse by themselves. Pure functions: they never touch the store or the PRNG.
-// A cell is null or { id, v: number, c: colour bits }.
+// My dish: sixteen places, equal mushrooms can be fused, a crowd heats it. Pure functions: they never touch the store or the PRNG.
+// A cell is null or { id, v: number, c: species }. `rot` is a list of the places taken by mold.
 ;(function() {
     'use strict'
-    var C = petriConfig, N = C.dishSize
+    var C = petriConfig, N = C.dishSize, ALL = N * N
 
-    // Where a newcomer likes to stand: its own row first, the middle of a row before its ends.
-    function seat(cells, c) {
-        var row = C.kinds[c].row, rows = [row, row === 1 ? 0 : 1, row === 0 ? 2 : row === 1 ? 2 : 0], best = -1
-        rows.some(function(r) { return [1, 0, 2].some(function(col) { if (cells[r * N + col]) return false; best = r * N + col; return true }) })
+    function alike(a, b) { return !!a && !!b && a.v === b.v && a.c === b.c && a.v < C.maxValue }
+    // The equal one nearest to this place, or -1.
+    function twin(cells, i) {
+        var best = -1, bd = 99
+        cells.forEach(function(m, k) { var d = Math.abs(k % N - i % N) + Math.abs(Math.floor(k / N) - Math.floor(i / N)); if (k !== i && d < bd && alike(m, cells[i])) { bd = d; best = k } })
         return best
     }
-    function twin(cells, v, c) { return v >= C.maxValue ? -1 : cells.findIndex(function(m) { return !!m && m.v === v && m.c === c }) }
-    // The smallest one: in a full dish it makes room for a bigger newcomer.
-    function weakest(cells) { var at = -1; cells.forEach(function(m, i) { if (m && (at < 0 || m.v < cells[at].v)) at = i }); return at }
-
-    // A mushroom comes to a dish. It hops on its twin, the two become one twice as big, that one hops on its own twin, and so on.
-    // Returns { cells, cell, v, path: [{ cell, id, v }], kicked } or null when it is too small for a full dish.
-    function add(cells, v, c, id) {
-        var next = cells.slice(), path = [], at = twin(next, v, c), was = -1, kicked = null
-        while (at >= 0) {
-            v *= 2
-            if (was >= 0) next[was] = null
-            next[at] = { id: next[at].id, v: v, c: c }
-            path.push({ cell: at, id: next[at].id, v: v })
-            was = at
-            at = twin(next.map(function(m, i) { return i === was ? null : m }), v, c)
+    function count(cells) { return cells.filter(Boolean).length }
+    // Where a newcomer likes to stand: beside its twin, else in its own row, the middle of a row before its ends.
+    function seat(cells, rot, one) {
+        var row = C.kinds[one.c].row, best = -1, cost = 1e9, like = cells.findIndex(function(m) { return alike(m, one) })
+        for (var i = 0; i < ALL; i++) {
+            if (cells[i] || rot[i]) continue
+            var x = i % N, y = Math.floor(i / N), d = Math.abs(y - row) * 3 + Math.abs(x - (N - 1) / 2) + x * 0.01
+            if (like >= 0) d = (Math.abs(x - like % N) + Math.abs(y - Math.floor(like / N))) * 4 + d * 0.1
+            if (d < cost) { cost = d; best = i }
         }
-        if (path.length) return { cells: next, cell: was, v: v, path: path, kicked: null }
-        at = seat(next, c)
-        if (at < 0) {
-            at = weakest(next)
-            if (next[at].v > v) return null
-            kicked = { cell: at, id: next[at].id, v: next[at].v, c: next[at].c }
-        }
-        next[at] = { id: id, v: v, c: c }
-        return { cells: next, cell: at, v: v, path: path, kicked: kicked }
+        return best
+    }
+    // How many places the heat costs.
+    function heat(cells) { return Math.max(0, count(cells) - C.cozy) }
+    // The places mold is going to take after the fight: free ones from the edge inwards, then the smallest mushrooms.
+    function doomed(cells, rot) {
+        var n = heat(cells), edge = function(i) { return Math.hypot(i % N - (N - 1) / 2, Math.floor(i / N) - (N - 1) / 2) }, list = []
+        for (var i = 0; i < ALL; i++) if (!rot[i]) list.push(i)
+        return list.sort(function(a, b) {
+            var x = cells[a], y = cells[b]
+            return !x !== !y ? x ? 1 : -1 : x ? x.v - y.v || b - a : edge(b) - edge(a) || b - a
+        }).slice(0, n)
     }
 
-    window.petriDish = { add: add, twin: twin, weakest: weakest }
+    window.petriDish = { ALL: ALL, alike: alike, twin: twin, seat: seat, count: count, heat: heat, doomed: doomed }
 })()

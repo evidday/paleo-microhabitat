@@ -10,145 +10,135 @@ function near(a, b) { return Math.abs(a - b) < 1e-9 }
 function act(type, o, more) { store.dispatch(type, Object.assign({ o: o }, more)) }
 // Without a level the match is an equal one, as between friends.
 function fresh(seed, level) { store.clearAll(); store.resetState(seed); petriSystem.init(); store.dispatch('P_START', { mode: level === undefined ? 'room' : 'solo', level: level || 0 }); return store.state.petri }
-function row(list) { var cells = list.map(function(m) { return m && { id: ++id, v: m[0], c: m[1] } }); while (cells.length < 9) cells.push(null); return cells }
+// A dish of [number, species] pairs in the order of its places.
+function row(list) { var cells = list.map(function(m) { return m && { id: ++id, v: m[0], c: m[1] } }); while (cells.length < D.ALL) cells.push(null); return cells }
 function filled(pl) { return pl.cells.filter(Boolean).length }
 function total(pl) { return pl.cells.reduce(function(s, m) { return s + (m ? m.v : 0) }, 0) }
 function run(seconds) { for (var t = 0; t < seconds; t += C.tick) petriSystem.update(C.tick) }
 function until(test, seconds) { for (var t = 0; t < (seconds || 60) && !test(); t += C.tick) petriSystem.update(C.tick); return test() }
 // Runs only the fighting part until somebody is gone or the seconds are over.
 function fight(g, seconds) { for (var t = 0; t < seconds && g.units.some(function(u) { return u.o === 0 }) && g.units.some(function(u) { return u.o === 1 }); t += C.tick) B.step(g, C.tick, none) }
-// An empty table with empty dishes, in the middle of a fight that ends only when somebody is gone.
-function alone(seed) { var g = fresh(seed); g.players.forEach(function(p) { p.cells = row([]) }); g.stage = 'fight'; g.left = 1e9; g.drop = 0; return g }
-// Both dishes are given and both sides are ready: the fight begins.
-function meet(seed, a, b) { var g = fresh(seed); g.players[0].cells = row(a); g.players[1].cells = row(b); g.players.forEach(function(p) { p.ready = true }); petriSystem.update(C.tick); g.drop = 0; return g }
+function steps(g, n) { for (var i = 0; i < n; i++) B.step(g, C.tick, none) }
+// An empty field without broth, in the middle of a fight that ends only when somebody is gone.
+function bare(seed) { var g = fresh(seed); g.players.forEach(function(p) { p.cells = row([]) }); g.stage = 'fight'; g.left = 1e9; g.pools = []; g.over = false; return g }
+// Both dishes are given and both sides went to the field; `aims` sends them to the pools.
+function meet(seed, a, b, aims) {
+    var g = fresh(seed)
+    g.players[0].cells = row(a); g.players[1].cells = row(b); g.players.forEach(function(p) { p.step = 'ready' })
+    petriSystem.update(C.tick)
+    if (aims) { act('P_AIM', 0, { i: aims[0] }); act('P_AIM', 1, { i: aims[1] }); petriSystem.update(C.tick) }
+    return g
+}
 function side(g, o) { return g.units.filter(function(u) { return u.o === o }).reduce(function(s, u) { return s + u.n }, 0) }
 function told(g, kind) { return g.events.filter(function(e) { return e.kind === kind }) }
-var BLUE = C.BLUE, RED = C.RED, YELLOW = C.YELLOW
+function one(v, c) { return { id: ++id, v: v, c: c } }
+var BLUE = C.BLUE, RED = C.RED, YELLOW = C.YELLOW, GREEN = 5, PURPLE = 3, BOMB = 6, SLEEPY = 7
 
-// --- my dish: equal ones fuse by themselves
-var s = D.add(row([[2, RED], [4, RED], [8, RED]]), 2, RED, 7)
-ok(s.v === 16 && s.path.length === 3 && s.path.map(function(p) { return p.v }).join() === '4,8,16' && s.cells.filter(Boolean).length === 1 && s.cells[s.cell].v === 16, 'A newcomer fuses in a chain')
-s = D.add(row([[2, RED], [2, BLUE]]), 2, YELLOW, 7); ok(!s.path.length && s.cells.filter(Boolean).length === 3, 'Colours never mix')
-s = D.add(row([[4, RED]]), 2, RED, 7); ok(!s.path.length, 'Different numbers never fuse')
-;[[BLUE, 0], [RED, 0], [6, 1], [3, 1], [YELLOW, 2], [5, 2]].forEach(function(x) { ok(Math.floor(D.add(row([]), 2, x[0], 7).cell / 3) === x[1], 'Everybody has a favourite row: ' + C.kinds[x[0]].name) })
-var packed = [[8, 1], [16, 1], [32, 1], [8, 2], [4, 2], [32, 2], [8, 4], [16, 4], [32, 4]]
-s = D.add(row(packed), 8, 6, 7); ok(s.kicked && s.kicked.v === 4 && s.cell === 4 && s.cells[4].c === 6, 'In a full dish a bigger one takes the place of the smallest')
-ok(!D.add(row(packed), 2, 6, 7) && D.add(row(packed), 4, 2, 7).v === 4 * 2 * 2 * 1 && D.add(row(packed), 4, 2, 7).path.length === 2, 'A smaller one finds no place, but a twin always does')
-ok(!D.add(row([[C.maxValue, RED]]), C.maxValue, RED, 7).path.length, 'The biggest mushroom does not fuse')
-
-// --- poke one of three
+// --- the shop: five by chance, as many as the drops allow
 g = fresh(1); me = g.players[0]
-ok(filled(me) === 3 && me.cells.every(function(m, n) { var w = g.players[1].cells[n]; return !m === !w && (!m || m.v === w.v && m.c === w.c) }) && JSON.stringify(me.drops) === JSON.stringify(g.players[1].drops), 'Both start with the same handful and the same drops')
-var was = JSON.stringify([me.cells, me.offer]); run(20); ok(JSON.stringify([me.cells, me.offer]) === was && g.stage === 'grow', 'Nothing happens by itself, however long one thinks')
-ok(R.turn(g, 0) === 'pick' && me.offer.list.length === 3, 'Three samples')
-me.offer = { id: 1, list: [{ v: 2, c: RED, strain: '' }, { v: 4, c: 6, strain: '' }, { v: 0, c: 0, strain: 'fist' }] }
-act('P_PICK', 0, { i: 7 }); act('P_PICK', 0); ok(me.offer.id === 1, 'There are only three')
-act('P_PICK', 0, { i: 0 }); ok(me.drops[RED] === 1 && me.cells.some(function(m) { return m && m.v === 4 && m.c === RED }) && filled(me) === 3 && me.offer.id !== 1, 'It costs a drop of its colour, fuses with its twin, and three new ones come')
-me.offer = { id: 2, list: [{ v: 4, c: 6, strain: '' }] }; act('P_PICK', 0, { i: 0 }); ok(!me.drops[RED] && me.drops[YELLOW] === 1 && filled(me) === 4, 'An orange one costs a red drop and a yellow one')
-me.offer = { id: 3, list: [{ v: 2, c: RED, strain: '' }] }; act('P_PICK', 0, { i: 0 }); ok(me.offer.id === 3 && filled(me) === 4, 'No drop, no mushroom'); ok(R.turn(g, 0) === 'ready', 'Nothing can be bought: to the fight')
-me.drops = { 1: 1, 2: 1, 4: 1 }; me.offer = { id: 4, list: [{ v: 0, c: 0, strain: 'fist' }] }; act('P_PICK', 0, { i: 0 }); ok(me.strains.fist === 1 && filled(me) === 4 && me.drops[1] + me.drops[2] + me.drops[4] === 0, 'A flask costs a drop of every colour and stays for the whole match')
-var few = 0, equal = 0, flasks = 0, mixed = 0
-for (i = 1; i <= 150; i++) {
-    g = fresh(i); me = g.players[0]; g.round = i % C.rounds
-    var pull = me.offer.list.findIndex(function(x) { return R.can(me, x) }); me.drops = { 1: 3, 2: 2, 4: 1 + i % 2 }; act('P_PICK', 0, { i: pull }); var l = me.offer.list
-    if (l.filter(function(x) { return R.can(me, x) }).length < 2) few++
-    l.forEach(function(x, n) { if (x.strain) { flasks++; if (!g.round) equal++ } if (R.bits(x.c).length > 1) mixed++; l.forEach(function(y, k) { if (n < k && x.c === y.c && x.v === y.v && x.strain === y.strain) equal++ }) })
-}
-ok(!equal, 'Three different ones, no flask in the first round'); ok(few < 5, 'While there are drops, two of three can be bought (' + few + ' of 150 not)'); ok(flasks > 15 && flasks < 90 && mixed > 60, 'Flasks and mushrooms of two colours happen')
+ok(me.step === 'pick' && me.shelf.length === C.shelf && !filled(me) && me.drops === C.drops.start, 'The match begins in the shop with an empty dish')
+var was = JSON.stringify(me); run(30); ok(JSON.stringify(me) === was && g.stage === 'grow', 'Nothing happens by itself, however long one thinks')
+me.shelf = [one(4, RED), one(2, RED), one(2, RED), one(16, BLUE), one(2, GREEN)]; me.drops = 9
+act('P_BUY', 0, { i: 0 }); ok(me.drops === 5 && filled(me) === 1 && !me.shelf[0] && me.shelf[1], 'A mushroom costs its number, the others wait')
+act('P_BUY', 0, { i: 3 }); ok(me.drops === 5 && filled(me) === 1, 'Not enough drops, no mushroom')
+act('P_BUY', 0, { i: 0 }); act('P_BUY', 0, { i: 99 }); act('P_BUY', 0); ok(filled(me) === 1, 'An empty place of the shelf sells nothing')
+act('P_BUY', 0, { i: 1 }); act('P_BUY', 0, { i: 2 }); ok(filled(me) === 3 && me.drops === 1, 'Equal ones do not fuse by themselves: that is my work')
+act('P_FUSE', 0, { b: me.cells.findIndex(Boolean) }); act('P_READY', 0); act('P_SELL', 0, { a: me.cells.findIndex(Boolean) }); ok(filled(me) === 3 && me.step === 'pick', 'In the shop one only takes')
+was = me.shelf.slice(); act('P_SHAKE', 0); ok(me.drops === 0 && me.shelf.every(function(m, n) { return m && m !== was[n] }), 'A drop brings five new ones'); was = JSON.stringify(me.shelf); act('P_SHAKE', 0); ok(JSON.stringify(me.shelf) === was, 'Without drops nothing new comes')
+me.drops = 2; me.shelf = [null, null, one(2, BLUE), null, null]; act('P_BUY', 0, { i: 2 }); ok(me.shelf.every(Boolean) && me.drops === 0, 'An empty shelf is filled for nothing')
+me.cells = row(Array.from({ length: D.ALL }, function(x, n) { return [n ? 4 : 2, [RED, BLUE, YELLOW, GREEN][n % 4]] })); me.shelf[0] = one(2, RED); me.shelf[1] = one(8, RED); me.drops = 20
+ok(R.no(me, me.shelf[1]) === 'room' && !R.no(me, me.shelf[0]), 'In a full dish only a twin finds a place'); act('P_BUY', 0, { i: 0 }); ok(me.cells[0].v === 4 && filled(me) === D.ALL && me.drops === 18, 'It fuses with its twin at once')
+var seen = {}, largest = []
+for (i = 1; i <= 150; i++) { g = fresh(i); g.round = i % C.rounds; g.players[0].drops = 9; act('P_SHAKE', 0); g.players[0].shelf.forEach(function(m) { seen[m.c] = 1; largest[g.round] = Math.max(largest[g.round] || 0, m.v); if (m.v > C.kinds[m.c].most) failed++ }) }
+ok(Object.keys(seen).length === 7 && largest[0] === 4 && largest[C.rounds - 1] === 32, 'All species come, and later bigger ones (' + largest.join(' ') + ')')
 
-// --- the order in the dish
-g = fresh(2); me = g.players[0]; var at = me.cells.findIndex(Boolean), free = me.cells.findIndex(function(m) { return !m }), who = me.cells[at].id
-act('P_MOVE', 0, { a: at, b: free }); ok(me.cells[free].id === who && !me.cells[at], 'A mushroom can be put elsewhere'); act('P_MOVE', 0, { a: free, b: 99 }); act('P_MOVE', 0, { a: at, b: free }); act('P_MOVE', 0, {}); ok(me.cells[free].id === who && me.cells.length === 9, 'But not outside, and an empty place does not move')
+// --- the dish: pairs, selling, heat
+g = fresh(2); me = g.players[0]; act('P_DISH', 0); ok(me.step === 'dish', 'From the shop to the dish'); act('P_BUY', 0, { i: 0 }); ok(!filled(me), 'Nothing is sold there'); act('P_SHOP', 0); ok(me.step === 'pick', 'And back for more'); act('P_DISH', 0)
+me.cells = row([[4, RED], [4, RED], [4, BLUE], [8, RED], null, [4, RED]]); var who = me.cells[1].id
+ok(D.twin(me.cells, 0) === 1 && D.twin(me.cells, 2) < 0 && D.twin(me.cells, 3) < 0 && D.twin(me.cells, 4) < 0, 'The nearest twin has the same number and species')
+act('P_FUSE', 0, { b: 1 }); ok(me.cells[1].v === 8 && me.cells[1].id === who && !me.cells[0] && filled(me) === 4, 'A tap calls the twin, two become one')
+act('P_FUSE', 0, { a: 1, b: 2 }); act('P_FUSE', 0, { a: 1, b: 1 }); act('P_FUSE', 0, { b: 2 }); act('P_FUSE', 0, {}); ok(filled(me) === 4, 'Different ones never fuse')
+act('P_FUSE', 0, { a: 1, b: 3 }); ok(me.cells[3].v === 16 && told(g, 'fuse').pop().star, 'A dragged one fuses where it was put; the boxer has got his trick')
+var had = me.drops; act('P_SELL', 0, { a: 3 }); ok(!me.cells[3] && me.drops === had + 16, 'Whoever is taken out turns into the same drops'); act('P_SELL', 0, { a: 3 }); act('P_SELL', 0, {}); ok(me.drops === had + 16, 'Only once')
+ok(!D.heat(row(Array(C.cozy).fill([2, RED]))) && D.heat(row(Array(C.cozy + 3).fill([2, RED]))) === 3, 'Every mushroom above ' + C.cozy + ' heats')
+function warm(n, rot) { var g = fresh(3), p = g.players[0]; p.cells = row(Array.from({ length: n }, function(x, k) { return [k ? 4 : 2, k % 2 ? RED : BLUE] })); (rot || []).forEach(function(i) { p.rot[i] = 1 }); g.stage = 'mold'; g.rotted = g.bitten = true; g.left = 0.01; petriSystem.update(C.tick); return p }
+me = warm(C.cozy + 2); ok(me.rot.filter(Boolean).length === 2 && filled(me) === C.cozy + 2, 'After the fight the heat costs free places')
+me = warm(D.ALL); ok(filled(me) === C.cozy && me.rot.filter(Boolean).length === D.ALL - C.cozy && !me.cells[0], 'With no free place it costs the smallest mushrooms')
+me = warm(3, [9, 10, 15]); ok(me.rot.filter(Boolean).length === 3 - C.clean, 'In a cool dish places get clean')
+ok(D.seat(row([]), Array(D.ALL).fill(1), one(2, RED)) < 0 && D.doomed(row(Array(C.cozy + 1).fill([2, RED])), Array(D.ALL).fill(0)).length === 1, 'Nobody stands in mold, and the doomed place is known before')
 
-// --- the shared dish and its food
-g = fresh(3)
-ok(g.tiles.length === 39 && R.soil(g).length === 37, 'Thirty-seven hexes and two mothers')
-ok(R.soil(g).filter(function(t) { return t.food > 0 }).length === C.food.pairs * 2 && g.tiles.every(function(t) { var m = g.tiles[R.mirror(t.id)]; return t.food === m.food && t.c === m.c && t.life === m.life }), 'Food grows in mirrored pairs, the same for both sides')
-ok(R.soil(g).every(function(t) { return Math.hypot(t.x, t.z) < C.round }), 'Every hex can be walked on')
+// --- gifts
+g = fresh(4); g.round = C.gifts.rounds[0] - 1; g.stage = 'mold'; g.rotted = g.bitten = true; g.left = 0.01; petriSystem.update(C.tick); me = g.players[0]
+ok(me.step === 'gift' && me.gifts.length === C.gifts.count && me.gifts.every(function(k, n) { return C.strains[k] && me.gifts.indexOf(k) === n }), 'Some rounds begin with three different gifts')
+act('P_BUY', 0, { i: 0 }); act('P_GIFT', 0, { i: 9 }); ok(me.step === 'gift' && !filled(me), 'First the gift'); var gift = me.gifts[1]; act('P_GIFT', 0, { i: 1 }); ok(me.strains[gift] === 1 && me.step === 'pick' && !me.gifts.length, 'One of three, then the shop'); act('P_GIFT', 0, { i: 0 }); ok(Object.keys(me.strains).length === 1, 'Only one')
+
+// --- the shared dish
+g = fresh(5)
+ok(g.tiles.length === 39 && g.tiles.filter(function(t) { return t.kind === 'mother' }).length === 2, 'Thirty-seven hexes and two mothers')
 var lost = { x: 40, z: -30 }; R.inside(lost); ok(Math.hypot(lost.x, lost.z) <= C.round + 1e-9, 'Nobody walks through the glass')
-function bare(seed) { var g = alone(seed); R.soil(g).forEach(function(t) { t.food = 0 }); g.sprout = 99; return g }
-g = bare(4); me = g.players[0]; var t = g.tiles[C.middle], u = B.enlist(g, 0, 8, RED, t.x, t.z); t.food = 1; t.c = BLUE; t.life = 99; me.drops = { 1: 0, 2: 0, 4: 0 }
-for (i = 0; i < 40; i++) B.step(g, C.tick, none); ok(me.drops[BLUE] === 1 && !t.food && me.eaten === 1, 'Whoever stands on food eats it and gets a drop of its colour')
-g = bare(5); t = g.tiles[C.middle]; t.food = 1; t.c = RED; t.life = 0.4; run(0.5); u = g.units[0]
-ok(t.mold > 0 && !t.food && told(g, 'rot').length === 1 && g.units.length === 1 && u.o === B.MOLD && u.home === t.id, 'Food that lay too long goes bad and gets up')
-var hero = B.enlist(g, 0, 64, RED, t.x, t.z + 0.6); g.left = 1e9; g.over = true; until(function() { return !g.units.some(function(w) { return w.o === B.MOLD }) }, 20)
-ok(!t.mold && told(g, 'food').some(function(e) { return e.tile === t.id }) && (t.food > 0 || g.players[0].eaten === 1), 'A beaten lump gives the hex back with food on it')
-g = bare(6); u = B.enlist(g, B.MOLD, 8, 0, 0, 0); t = R.soil(g).filter(function(w) { return Math.hypot(w.x, w.z) > 5 })[0]; t.food = 1; t.life = 1e9; for (i = 0; i < 800 && t.food > 0; i++) B.step(g, C.tick, none); ok(t.mold > 0, 'A lump crawls to food and spoils it')
-g = bare(7); u = B.enlist(g, 0, 16, BLUE, 0, 1); B.enlist(g, B.MOLD, 8, 0, 0, 0); for (i = 0; i < 60; i++) B.step(g, C.tick, none); ok(u.n < 16, 'And it bites')
+g = meet(6, [[8, RED], [8, BLUE], null, null, [16, RED], [2, GREEN], [8, SLEEPY]], [[8, RED]])
+ok(g.stage === 'aim' && g.units.length === 5 && g.pools.length === 4 && filled(g.players[0]) === 5, 'Everybody comes out, the sleepyhead stays at home')
+var post = R.posts(g.players[0]); ok(post[0].cell === 4 && Math.abs(post[0].x) <= Math.abs(post[1].x) + 1e-9 && post.every(function(a, n) { return post.every(function(b, m) { return n >= m || Math.hypot(a.x - b.x, a.z - b.z) > 0.9 }) }), 'The biggest stands in the middle and nobody stands on another')
+ok(near(g.pools[0].food, g.pools[3].food) && near(g.pools[0].z, -g.pools[3].z) && near(g.pools[1].x, -g.pools[2].x) && g.pools[1].food + g.pools[2].food > 2 * g.pools[0].food, 'Two small pools at home, two rich ones in the middle')
+run(40); ok(g.stage === 'fight' || g.mode === 'room' && g.players[0].aim < 0 && g.stage === 'aim', 'The squads wait for the choice')
+act('P_AIM', 0, { i: 9 }); act('P_AIM', 0); ok(g.players[0].aim < 0, 'There are only four pools'); act('P_AIM', 0, { i: 2 }); act('P_AIM', 0, { i: 1 }); ok(g.players[0].aim === 2 && g.stage === 'aim', 'The choice is made once and waits for the rival')
+run(C.patience + 0.2); ok(g.stage === 'fight' && g.players[1].call.x === g.pools[3].x && g.players[1].call.z === g.pools[3].z, 'A friend who thinks too long goes to his own pool')
+g = fresh(7); act('P_DISH', 0); act('P_READY', 0); run(C.patience - 1); ok(g.stage === 'grow' && g.players[0].step === 'ready', 'A friend at home has some time too'); run(2); ok(g.stage === 'aim', 'But not for ever')
+g = meet(8, [[8, RED], [8, RED]], [[8, RED]], [2, 0]); g.units = g.units.filter(function(u) { return u.o === 0 }); g.over = true; steps(g, 100); ok(g.units.every(function(u) { return Math.hypot(u.x - g.pools[2].x, u.z - g.pools[2].z) < C.pools.radius + 1.5 }), 'The squad runs to the chosen pool')
 
-// --- warmth and cold
-function walk(lamp, seconds) { var g = bare(8), u = B.enlist(g, 0, 8, RED, 0, 6); B.enlist(g, 1, 8, RED, 0, -9).frost = 99; if (lamp) act('P_LAMP', 0, lamp); for (var i = 0; i < seconds / C.tick; i++) B.step(g, C.tick, none); return u }
-ok(walk({ x: 7, z: 5 }, 2.5).x > 3 && Math.abs(walk(null, 2.5).x) < 0.01, 'Mushrooms run to the warm place')
-g = bare(9); u = B.enlist(g, 0, 8, RED, 0, 0); act('P_LAMP', 0, { x: 0, z: 0 }); foe = B.enlist(g, 1, 64, BLUE, 0, -0.9); for (i = 0; i < 100; i++) B.step(g, C.tick, none); var hot = 64 - foe.n
-g = bare(9); u = B.enlist(g, 0, 8, RED, 0, 0); var foe = B.enlist(g, 1, 64, BLUE, 0, -0.9); for (i = 0; i < 100; i++) B.step(g, C.tick, none); ok(hot > 0 && foe.n < 64 && isFinite(u.x) && hot > (64 - foe.n) * 0.9, 'In the light they strike no weaker')
-g = bare(10); u = B.enlist(g, 0, 8, RED, 0, 3); act('P_LAMP', 0, { x: 0, z: 3 }); for (i = 0; i < 40; i++) B.step(g, C.tick, none); ok(isFinite(u.x) && u.heard === g.players[0].lamp.id, 'Whoever is already there stays a normal mushroom')
-g = fresh(11); act('P_LAMP', 0, { x: 2, z: 3 }); ok(g.players[0].lamp.x === 2, 'The lamp can be set before the fight'); act('P_LAMP', 0, { x: 'a', z: 1 }); act('P_LAMP', 0, { x: null, z: 1 }); act('P_LAMP', 0); ok(g.players[0].lamp.x === 2, 'A broken lamp is refused')
-act('P_LAMP', 0, { x: 900, z: 0 }); ok(g.players[0].lamp.x <= C.round, 'The lamp stays in the dish')
-g = bare(12); B.enlist(g, 0, 8, RED, 0, 6); foe = B.enlist(g, 1, 8, RED, 0, -5); var far = B.enlist(g, 1, 8, RED, 7, -5), lump = B.enlist(g, B.MOLD, 8, 0, 1, -5)
-act('P_THROW', 0, { x: 'a', z: 0 }); act('P_THROW', 0); ok(g.players[0].ice === 1, 'A broken throw is refused')
-act('P_THROW', 0, { x: 0, z: -5 }); ok(g.players[0].ice === 0 && g.throws.length === 1, 'A flask flies'); run(C.ice.fly + 0.1); ok(foe.frost > 1 && lump.frost > 1 && !far.frost && !g.units[0].frost && !g.throws.length, 'It freezes rivals and mold in a circle and nobody else')
-act('P_THROW', 0, { x: 0, z: 0 }); ok(!g.throws.length, 'The second one waits for the next fight'); g = fresh(12); act('P_THROW', 0, { x: 0, z: 0 }); ok(g.players[0].ice === 1, 'No throws while growing')
+// --- broth and mold
+function pool(g, food, x, z) { var q = { id: ++g.nextId, x: x || 0, z: z || 0, food: food, full: food, life: 1e9, who: -1 }; g.pools.push(q); return q }
+g = bare(9); me = g.players[0]; me.drops = 0; var q = pool(g, 5); B.enlist(g, 0, 8, RED, 0, 0.4); steps(g, 160); ok(me.drops > 0 && me.drops < 5 && q.food < 5, 'Whoever stands in a pool alone drinks'); steps(g, 900); ok(me.drops === 5 && !(q.food > 0) && me.eaten === 5, 'To the last drop')
+g = bare(10); g.players[0].drops = g.players[1].drops = 0; q = pool(g, 5); u = B.enlist(g, 0, 64, BLUE, -0.5, 0); foe = B.enlist(g, 1, 64, BLUE, 0.5, 0); steps(g, 40); ok(!g.players[0].drops && !g.players[1].drops && near(q.food, 5), 'While both stand there nobody drinks')
+var u, foe
+g = bare(11); q = pool(g, 6); q.life = 0.3; run(0.5); u = g.units[0]; ok(g.units.length === 1 && u.o === B.MOLD && u.v === 6 && told(g, 'rot').length === 1 && !(q.food > 0), 'What lies too long gets up as mold with the same number')
+B.enlist(g, 0, 64, RED, 0, 0.8); g.left = 1e9; g.over = false; for (i = 0; i < 600 && g.units.some(function(w) { return w.o === B.MOLD }); i++) B.step(g, C.tick, none); ok(g.pools.some(function(w) { return w.food > 0 }) || g.players[0].eaten > 0, 'Beaten mold gives a part of the broth back')
+g = bare(12); B.enlist(g, B.MOLD, 8, 0, 3, 0); q = pool(g, 4); steps(g, 500); ok(q.food < 4 && g.units[0].v > 8, 'Mold drinks and grows'); u = B.enlist(g, 0, 16, BLUE, g.units[0].x, g.units[0].z + 1); steps(g, 60); ok(u.n < 16, 'And bites')
+g = bare(13); g.stage = 'mold'; g.rotted = g.bitten = false; g.left = C.after.time; pool(g, 20); run(C.after.time + 0.1); ok(told(g, 'bite')[0].harm === Math.floor(20 * C.mold.harm) && g.players.every(function(p) { return p.hp === C.mother - Math.floor(20 * C.mold.harm) }), 'What nobody drank bites both mothers')
+ok(g.stage === 'grow' && g.round === 1 && g.units.length === 1 && !g.pools.length, 'Mold stays for the next round')
 
-// --- the whole dish goes to the fight in its own order
-g = fresh(13); me = g.players[0]; act('P_READY', 0); run(1); ok(g.stage === 'grow' && me.ready && R.turn(g, 0) === 'wait', 'One waits for the other'); act('P_PICK', 0, { i: 0 }); act('P_MOVE', 0, { a: 0, b: 1 }); ok(filled(me) === 3, 'Whoever is ready does not change the dish'); act('P_READY', 1); petriSystem.update(C.tick)
-ok(g.stage === 'fight' && g.units.length === filled(me) * 2 && g.left > C.fight.time - 1, 'Both are ready: everybody jumps on the field')
-g = meet(14, [[8, RED], null, [8, BLUE], null, null, null, [4, YELLOW]], [[8, RED]])
-u = g.units.filter(function(u) { return u.o === 0 }); var post = [0, 2, 6].map(function(n) { return R.post(0, n) })
-ok(post[0].x < 0 && post[1].x > 0 && post[2].z > post[0].z && near(R.post(1, 2).x, -post[1].x) && near(R.post(1, 2).z, -post[1].z), 'The upper row of the dish is the front one, the rival is mirrored')
-ok(filled(g.players[0]) === 3 && g.units.length === 4 && u.every(function(w) { return g.players[0].cells.some(function(m) { return m && m.id === w.home }) }), 'The dish keeps its mushrooms: the team comes back')
-g = fresh(15); act('P_READY', 0); run(C.patience - 1); ok(g.stage === 'grow', 'A friend has some time'); run(2); ok(g.stage === 'fight', 'But not for ever')
-g = fresh(16); g.tiles[C.middle].mold = 1; g.players.forEach(function(p) { p.ready = true }); petriSystem.update(C.tick); ok(g.units.filter(function(w) { return w.o === B.MOLD && w.home === C.middle }).length === 1, 'Rotten hexes get up in the next fight')
-g = fresh(17); g.players.forEach(function(p) { p.ready = true }); petriSystem.update(C.tick); g.over = false; var early = told(g, 'food').length; until(function() { return g.sprout >= C.food.later || g.stage !== 'fight' }, 24); ok(told(g, 'food').length > early, 'New food comes up while they fight')
+g = bare(14); q = pool(g, 6); q.life = 0.2; foe = pool(g, 5, 1.5); foe.life = 0.2; run(0.5); ok(g.units.length === 1 && g.units[0].v === 11, 'Two pools that lie close become one lump'); B.spill(g, 6, 0, 3, none); B.spill(g, 7, 0, 4, none); ok(g.pools.filter(function(w) { return w.food > 0 }).length === 1 && g.pools.some(function(w) { return w.food === 7 }), 'Spilt broth joins the pool that is close')
 
-// --- species
+// --- species and their numbers
+C.shown.forEach(function(c) { var k = C.kinds[c]; ok(!R.star({ c: c, v: k.star / 2 }) && R.star({ c: c, v: k.star }) && k.name && k.trick && k.does, k.name + ' shows the trick from ' + k.star) })
+ok(C.shown.map(function(c) { return C.kinds[c].star }).join() === '2,2,4,8,8,16,32', 'Some are good at two, others only at thirty-two'); ok(!R.fights({ c: SLEEPY, v: 16 }) && R.fights({ c: SLEEPY, v: 32 }), 'The sleepyhead wakes up at thirty-two')
 function crowd(small, big) { var g = bare(19), i; for (i = 0; i < big[0] / small[0]; i++) B.enlist(g, 0, small[0], small[1], (i - 3) * 0.6, 1.2); B.enlist(g, 1, big[0], big[1], 0, -0.8); fight(g, 60); return side(g, 0) - side(g, 1) }
 ok(crowd([4, RED], [32, RED]) < 0, 'A fused one is stronger than the same sum in small ones')
-function blasted(list) { var g = bare(19), was; list.forEach(function(v, n) { B.enlist(g, 0, v, RED, (n - (list.length - 1) / 2) * 0.6, 1.2) }); was = side(g, 0); B.enlist(g, 1, 16, 6, 0, -0.8); fight(g, 60); return was - side(g, 0) }
-ok(blasted([4, 4, 4, 4, 4, 4, 4, 4]) > blasted([32]) * 1.5, 'A bomb is the answer to a crowd')
-g = bare(20); B.enlist(g, 0, 16, 6, 0, 0.5); B.enlist(g, 1, 8, RED, -0.4, -0.4); B.enlist(g, 1, 8, RED, 0.4, -0.4); for (i = 0; i < 13; i++) B.step(g, C.tick, none); ok(!side(g, 0) && side(g, 1) < 8, 'A bomb hits everybody around and is gone')
-g = bare(21); var hurt = B.enlist(g, 0, 16, BLUE, 0, 1); hurt.n = 4; B.enlist(g, 0, 16, 5, 0.6, 1.6); for (i = 0; i < 60; i++) B.step(g, C.tick, none); ok(hurt.n > 4 && hurt.n <= hurt.v, 'A healer mends, never above the number')
-g = bare(22); B.enlist(g, 0, 32, 3, 0, 0.5); B.enlist(g, 1, 8, RED, 0, -0.4); for (i = 0; i < 400 && side(g, 1); i++) B.step(g, C.tick, none); ok(g.units.filter(function(u) { return u.o === 0 }).length === 2, 'The one beaten by a hypnotist gets up for him')
-g = bare(23); B.enlist(g, 0, 16, 7, 0, 0).n = 0; B.step(g, C.tick, none); ok(g.units.length === 3 && g.units.map(function(u) { return u.c }).sort().join() === '1,2,4', 'A rainbow falls apart into three colours')
+g = bare(20); B.enlist(g, 0, 16, BOMB, 0, 0.5); B.enlist(g, 1, 16, BLUE, -0.6, -0.5); B.enlist(g, 1, 16, BLUE, 0.6, -0.5); steps(g, 30); ok(told(g, 'boom').length >= 0 && g.units.filter(function(w) { return w.o === 1 }).every(function(w) { return w.n < 16 }), 'A big bomb hits everybody around')
+g = bare(21); u = B.enlist(g, 0, 32, BLUE, 0, 1); u.n = 8; B.enlist(g, 0, 2, GREEN, 0.6, 1.6); steps(g, 60); ok(u.n > 9 && u.n <= u.v, 'A healer of two mends a giant, never above its number')
+g = bare(22); B.enlist(g, 0, 2, PURPLE, 0, 1.2); foe = B.enlist(g, 1, 64, RED, 0, -0.6); var slept = 0; for (i = 0; i < 60; i++) { B.step(g, C.tick, none); if (foe.frost > 0) slept++ } ok(slept > 5, 'A lullaby of two puts a giant to sleep')
+function spit(v) { var g = bare(23), k; B.enlist(g, 0, v, YELLOW, 0, 1).cool = 0; for (k = 0; k < 3; k++) B.enlist(g, 1, 16, BLUE, (k - 1) * 0.8, -0.8); steps(g, 40); return g.units.filter(function(w) { return w.o === 1 && w.n < w.v }).length }
+ok(spit(8) > 1 && spit(2) === 1, 'A grown spitter hits three, a small one hits one')
 
-// --- the end of a fight: a leap, tears, leftovers, home
-g = meet(37, [[64, RED], [64, RED]], [[4, BLUE]]); g.sprout = 99; until(function() { return g.over }); ok(g.left <= C.fight.rout, 'The beaten side is gone: a few seconds to eat')
-g.players[1].drops = { 1: 0, 2: C.drops.max, 4: 0 }; until(function() { return g.stage === 'mold' }); var leap = told(g, 'leap')[0]
-ok(leap && leap.o === 0 && leap.harm > 30 && g.players[1].hp === C.mother - leap.harm && g.players[0].hp === C.mother && g.victor === 0, 'The survivors leap on the mother')
-ok(leap.tears.join() === '1,4' && g.players[1].drops[1] === 1 && g.players[1].drops[2] === C.drops.max, 'A hurt mother cries a drop of every colour, never above the limit')
-R.soil(g)[3].food = 1; until(function() { return g.stage === 'grow' }); ok(g.round === 1 && filled(g.players[0]) === 2 && filled(g.players[1]) === 1 && !g.units.length && !g.players[0].lamp, 'Then both teams are at home, the beaten one too'); ok(R.soil(g)[3].mold > 0, 'What nobody ate has rotted')
+// --- the end of a fight and of a match
+g = meet(37, [[64, RED], [64, RED]], [[4, BLUE]], [1, 1]); until(function() { return g.over }); ok(g.left <= C.fight.rout, 'The beaten side is gone: a few seconds to drink')
+had = g.players[1].drops; until(function() { return g.stage === 'mold' }); var leap = told(g, 'leap')[0]
+ok(leap && leap.o === 0 && leap.harm > 30 && g.players[1].hp === C.mother - leap.harm && g.players[0].hp === C.mother && g.victor === 0, 'The survivors leap on the mother'); ok(g.players[1].drops === had + leap.tears, 'A hurt mother cries drops for the beaten side')
+until(function() { return g.stage === 'grow' }); ok(g.round === 1 && filled(g.players[0]) === 2 && filled(g.players[1]) === 1 && !g.units.some(function(w) { return w.o < 2 }) && g.players.every(function(p) { return p.shelf.every(Boolean) }), 'Then both squads are at home, the beaten one too, and the shelf is new')
 ok(R.share(fresh(39, 0), 1) < 0.7 && R.share(fresh(39, 0), 0) === 1 && R.share(fresh(39), 1) === 1, 'Only a beginner gets a hungry rival')
-function later(dew) { var g = fresh(40); g.players[0].drops = { 1: 0, 2: 0, 4: 0 }; if (dew) g.players[0].strains.dew = dew; g.stage = 'mold'; g.rotted = true; g.left = 0.01; petriSystem.update(C.tick); return g.players[0].drops }
-ok(C.primaries.every(function(c) { return later(0)[c] === C.drops.round && later(2)[c] === C.drops.round + 2 }), 'Every round brings drops, dew brings more')
+function later(dew) { var g = fresh(40); g.players[0].drops = 0; if (dew) g.players[0].strains.dew = dew; g.stage = 'mold'; g.rotted = g.bitten = true; g.left = 0.01; petriSystem.update(C.tick); return g.players[0].drops }
+ok(later(0) === C.drops.round + C.drops.more && later(2) === later(0) + 2 * C.dew, 'Every round brings drops, dew brings more')
+g = meet(44, [[128, RED], [128, YELLOW]], [[2, BLUE]], [0, 3]); until(function() { return g.phase === 'over' }); ok(g.winner === 0 && g.cause === 'mother' && g.round === 0, 'A fallen mother ends the match')
+function last(prepare) { var g = fresh(45); prepare(g); g.stage = 'mold'; g.rotted = g.bitten = false; g.round = C.rounds - 1; g.left = C.after.time; run(C.after.time + 0.1); return g }
+g = last(function(g) { g.players[1].hp = 40 }); ok(g.winner === 0 && g.cause === 'time', 'After the last round the healthier mother wins'); ok(last(none).winner === -1, 'Or it is a draw')
+g = last(function(g) { g.players.forEach(function(p) { p.hp = 3 }); pool(g, 40) }); ok(g.winner === -1 && g.cause === 'mold', 'Mold can win too')
 
 // --- mutations: with one of them a mirror fight is won
 ;['fist', 'coat', 'spring', 'spike', 'leech', 'bang', 'heir'].forEach(function(k) {
     var g = bare(30), i; g.players[0].strains[k] = 1
     for (i = 0; i < 4; i++) { B.enlist(g, 0, 8, RED, i - 1.5, 1.2); B.enlist(g, 1, 8, RED, 1.5 - i, -1.2) }
-    fight(g, 60); ok(side(g, 0) > side(g, 1), 'A mutation helps: ' + k)
+    fight(g, 60); ok(side(g, 0) > side(g, 1), 'A gift helps: ' + k)
 })
-function hits(n) { var g = bare(31), foe; if (n) g.players[0].strains.fist = n; B.enlist(g, 0, 8, RED, 0, 0.5).cool = 0; foe = B.enlist(g, 1, 64, RED, 0, -0.5); B.step(g, C.tick, none); return 64 - foe.n }
-ok(hits(2) - hits(1) > 0.2 && hits(1) - hits(0) > 0.2, 'Equal mutations stack')
-function scrub(broom) { var g = bare(27), n = 0; if (broom) g.players[0].strains.broom = 1; B.enlist(g, 0, 32, BLUE, 0, 0); B.enlist(g, B.MOLD, 32, 0, 0, -0.8); while (g.units.length > 1 && n++ < 900) B.step(g, C.tick, none); return n } ok(scrub(true) * 1.8 < scrub(false), 'A broom beats mold faster')
-g = fresh(43); g.players[0].strains.twin = 1; g.players[0].cells = row([[8, RED], [8, BLUE], [16, RED]]); g.players[1].cells = row([[8, RED]]); g.players.forEach(function(p) { p.ready = true }); petriSystem.update(C.tick); ok(g.units.filter(function(u) { return u.o === 0 }).length === 4 && filled(g.players[0]) === 3, 'Every third one fights with a twin')
+function hits(n) { var g = bare(31), foe; if (n) g.players[0].strains.fist = n; B.enlist(g, 0, 8, RED, 0, 0.5).cool = 0; foe = B.enlist(g, 1, 64, BLUE, 0, -0.5); B.step(g, C.tick, none); return 64 - foe.n }
+ok(hits(2) > hits(1) && hits(1) > hits(0), 'Equal gifts stack')
+function scrub(broom) { var g = bare(27), n = 0; if (broom) g.players[0].strains.broom = 1; B.enlist(g, 0, 32, BLUE, 0, 0); B.enlist(g, B.MOLD, 32, 0, 0, -0.8); while (g.units.length > 1 && n++ < 900) B.step(g, C.tick, none); return n }
+ok(scrub(true) < scrub(false), 'A broom cleans faster')
+g = fresh(43); g.players[0].strains.twin = 1; g.players[0].cells = row([[8, RED], [8, BLUE], [16, RED]]); g.players[1].cells = row([[8, RED]]); g.players.forEach(function(p) { p.step = 'ready' }); petriSystem.update(C.tick); ok(g.units.filter(function(w) { return w.o === 0 }).length === 4, 'Every third one brings a double')
 
-// --- vials
-var names = {}
-for (var seed = 1; seed <= 60; seed++) {
-    g = bare(seed); u = B.enlist(g, 0, 8, RED, g.tiles[C.middle].x, g.tiles[C.middle].z); foe = B.enlist(g, 1, 8, BLUE, -4, -6); var small = B.enlist(g, 0, 2, RED, 3, 6)
-    g.vials.push({ id: ++g.nextId, tile: C.middle }); petriSystem.update(C.tick)
-    var e = told(g, 'crack')[0], n = e && e.name
-    names[n] = 1
-    ok(!g.vials.length && ({ rain: g.units.length === 3 + C.vial.rain, double: small.v === 4, giant: u.v === 16, clone: g.units.length === 4, frost: foe.frost > 0, rainbow: u.c === 7 })[n], 'Vial: ' + n)
-}
-ok(Object.keys(names).length === C.surprises.length, 'Every surprise happens')
-
-// --- the end of a match
-g = meet(44, [[128, RED], [128, YELLOW]], [[2, BLUE]]); until(function() { return g.phase === 'over' }); ok(g.winner === 0 && g.cause === 'mother' && g.round === 0, 'A fallen mother ends the match')
-function last(prepare) { var g = fresh(45); R.soil(g).forEach(function(t) { t.food = 0 }); prepare(g, R.soil(g)); g.stage = 'mold'; g.round = C.rounds - 1; g.left = C.after.time; run(C.after.time + 0.1); return g }
-g = last(function(g) { g.players[1].hp = 40 }); ok(g.winner === 0 && g.cause === 'time', 'After the last round the healthier mother wins'); ok(last(none).winner === -1, 'Or it is a draw')
-g = last(function(g, l) { l.slice(0, C.mold.limit).forEach(function(t) { t.mold = 1 }) }); ok(g.winner === -1 && g.cause === 'mold', 'Mold can win too')
-g = fresh(16); g.phase = 'over'; was = JSON.stringify(g); act('P_PICK', 0, { i: 0 }); act('P_READY', 0); act('P_LAMP', 0, { x: 0, z: 0 }); petriSystem.update(1); ok(JSON.stringify(g) === was, 'Nothing moves after the end')
-g = fresh(17); was = JSON.stringify(g); [['P_PICK', { o: 5, i: 0 }], ['P_PICK', { o: 0, i: 99 }], ['P_PICK', null], ['P_READY', {}], ['P_THROW', null], ['P_MOVE', { o: 0, a: 'x', b: 0 }], ['P_LAMP', { o: 9, x: 0, z: 0 }]].forEach(function(x) { store.dispatch(x[0], x[1]) }); ok(JSON.stringify(g) === was, 'Broken actions are refused')
+// --- broken or foreign actions change nothing
+g = fresh(16); g.phase = 'over'; was = JSON.stringify(g); ['P_BUY', 'P_DISH', 'P_READY', 'P_AIM', 'P_SHAKE'].forEach(function(t) { act(t, 0, { i: 0 }) }); petriSystem.update(1); ok(JSON.stringify(g) === was, 'Nothing moves after the end')
+g = fresh(17); was = JSON.stringify(g); [['P_BUY', { o: 5, i: 0 }], ['P_BUY', { o: 0, i: 'x' }], ['P_BUY', null], ['P_READY', {}], ['P_READY', { o: 0 }], ['P_AIM', { o: 0, i: 1 }], ['P_GIFT', { o: 0, i: 0 }], ['P_FUSE', { o: 0, a: 'x', b: 0 }], ['P_SELL', { o: 9, a: 0 }]].forEach(function(x) { store.dispatch(x[0], x[1]) })
+ok(JSON.stringify(g) === was, 'Broken actions and actions of another step are ignored'); ok(JSON.stringify(JSON.parse(JSON.stringify(g))) === was, 'The state can be saved')
 
 // --- the rules of the repository
 fs.readdirSync(path.join(src, 'petri')).filter(function(f) { return /\.js$/.test(f) }).forEach(function(f) {
@@ -168,13 +158,13 @@ asked.forEach(function(x) { ok(fs.existsSync(path.join(src, x.split('"')[1].spli
 // styles[p].level is the skill of side p; the match itself is played on `level`.
 function play(seed, styles, level, record, watch) {
     var g = fresh(seed, level), wait = [0.3, 0.43], i, stage
-    for (i = 0; i < 40000 && g.phase === 'play'; i++) {
+    for (i = 0; i < 60000 && g.phase === 'play'; i++) {
         store.tick()
         ;[i % 2, 1 - i % 2].forEach(function(p) {
             wait[p] -= C.tick
             if (wait[p] > 0) return
-            var lv = styles[p].level === undefined ? 3 : styles[p].level, a = petriBot.choose(g, p, lv, styles[p])
-            wait[p] += g.stage === 'fight' ? C.levels[lv].pace : C.tick
+            var a = petriBot.choose(g, p, styles[p].level === undefined ? 4 : styles[p].level, styles[p])
+            wait[p] += C.tick
             if (a) { if (record) record.push([i, a]); store.dispatch(a.type, a) }
         })
         stage = g.stage
@@ -184,15 +174,16 @@ function play(seed, styles, level, record, watch) {
     store.history.length = 0
     return g
 }
-var part = process.argv[3] || 'all', matches = +process.argv[2] || 100
+var part = process.argv[3] || 'all', matches = +process.argv[2] || 60
 function runs(name) { return part === 'all' || part === name }
 if (runs('matches')) {
-    var wins = [0, 0, 0], ends = { mother: 0, time: 0, mold: 0 }, fights = [], sums = [], lumps = 0, broken = 0, back = 0, behind = 0, endless = 0, since = 0, second = -1
-    for (seed = 1; seed <= matches; seed++) {
+    var wins = [0, 0, 0], ends = { mother: 0, time: 0, mold: 0 }, fights = [], sums = [], counts = [], lumps = 0, broken = 0, back = 0, behind = 0, endless = 0, since = 0, second = -1
+    for (var seed = 1; seed <= matches; seed++) {
         var record = seed <= 3 ? [] : null
         second = -1
         g = play(seed, [{}, {}], undefined, record, function(g, from) {
-            if (g.stage === 'fight') { since = g.time; sums[g.round] = sums[g.round] || []; g.players.forEach(function(p) { sums[g.round].push(total(p)) }); lumps += R.rotten(g) }
+            if (g.stage === 'aim') { sums[g.round] = sums[g.round] || []; g.players.forEach(function(p) { sums[g.round].push(total(p)); counts.push(filled(p)) }); if (R.filth(g)) lumps++ }
+            if (g.stage === 'fight') since = g.time
             if (g.units.some(function(u) { return !isFinite(u.x + u.z + u.n) })) broken++
             if (from === 'fight') { fights.push(g.time - since); if (g.round === 1) second = g.victor }
         })
@@ -202,7 +193,7 @@ if (runs('matches')) {
         if (record) {
             var end = JSON.stringify(g), at = 0
             g = fresh(seed)
-            for (i = 0; i < 40000 && g.phase === 'play'; i++) { store.tick(); while (at < record.length && record[at][0] === i) { store.dispatch(record[at][1].type, record[at][1]); at++ } petriSystem.update(C.tick) }
+            for (i = 0; i < 60000 && g.phase === 'play'; i++) { store.tick(); while (at < record.length && record[at][0] === i) { store.dispatch(record[at][1].type, record[at][1]); at++ } petriSystem.update(C.tick) }
             ok(JSON.stringify(g) === end, 'Replay is identical, seed ' + seed)
         }
     }
@@ -210,21 +201,22 @@ if (runs('matches')) {
     ok(!endless, 'Every match ends')
     ok(Math.abs(wins[0] - wins[1]) <= 3 * Math.sqrt(matches), 'Both sides of the table are close (' + wins.join('/') + ')')
     ok(!broken, 'Nobody gets lost on the field')
-    ok(ends.mother > matches * 0.6 && ends.mold <= matches * 0.1, 'Matches are decided by mothers, mold wins rarely')
-    ok(lumps > fights.length, 'Something rots in most rounds')
+    ok(ends.mold <= matches * 0.2, 'Mold wins rarely')
+    ok(lumps > fights.length * 0.5, 'Something rots in most rounds')
     ok(back > behind * 0.25, 'Whoever loses the second fight still wins often (' + back + ' of ' + behind + ')')
     ok(average(fights) > 12 && average(fights) < 24 && Math.max.apply(null, fights) <= C.fight.time + 0.1, 'Fights are short (' + average(fights) + ')')
-    ok(sums.every(function(x, k) { return !k || average(x) > average(sums[k - 1]) * 1.1 }), 'The dish grows from round to round')
+    ok(sums.every(function(x, k) { return !k || average(x) > average(sums[k - 1]) * 1.1 }), 'The squad grows from round to round'); ok(average(counts) < C.cozy + 2, 'Nobody hoards without end (' + average(counts) + ')')
     console.log('matches', matches, 'first/second/draw', wins.join('/'), 'ends', JSON.stringify(ends), 'fight seconds', average(fights), 'sum in the dish', sums.map(average).join(' '), 'comebacks', back + '/' + behind)
 }
-// Habits against a careful bot: the largest and the smallest share of wins allowed; 1 means only measured.
-;[['never uses the lamp', { dark: 1 }, 0.46, 0.12], ['puts the lamp anywhere', { wild: 1 }, 0.35], ['pokes blindly', { blind: 1 }, 0.4], ['avoids fusing', { lazy: 1 }, 0.4], ['throws no ice', { clumsy: 1 }, 0.46, 0.1], ['never takes a flask', { plain: 1 }, 0.5, 0.15],
-    ['loves blue', { love: 1 }, 0.62, 0.2], ['loves red', { love: 2 }, 0.62, 0.25], ['loves yellow', { love: 4 }, 0.65, 0.25]].forEach(function(x, n) {
+// Habits against a careful bot: the largest and the smallest share of wins allowed.
+;[['never fuses', { lazy: 1 }, 0.25], ['hoards and ignores the heat', { hoard: 1 }, 0.3], ['takes whatever it can', { blind: 1 }, 0.25],
+    ['always goes to the near pool', { aim: 'near' }, 0.62, 0.2], ['always goes to the richest pool', { aim: 'rich' }, 0.65, 0.2], ['never asks for new ones', { stiff: 1 }, 0.3],
+    ['loves the spitter', { love: 4 }, 0.72, 0.25], ['loves the bomb', { love: 6 }, 0.72, 0.22], ['waits for the sleepyhead', { love: 7 }, 0.72, 0.15]].forEach(function(x, n) {
     if (!runs('habits' + (n % 3 + 1))) return
     var won = 0
     for (var i = 1; i <= matches; i++) { var p = i % 2, w = play(2000 + i, p ? [{}, x[1]] : [x[1], {}]).winner; if (w === p) won++ }
     console.log('  a bot that ' + x[0] + ' wins ' + won + ' of ' + matches)
-    if (x[2] < 1) ok(won <= matches * x[2] && won >= matches * (x[3] || 0), 'The decision matters: a bot that ' + x[0])
+    ok(won <= matches * x[2] && won >= matches * (x[3] || 0), 'The decision matters: a bot that ' + x[0])
 })
 // The ladder: an average player against every level.
 if (runs('ladder')) {

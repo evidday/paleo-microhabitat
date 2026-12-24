@@ -1,11 +1,14 @@
-// Three samples to poke under my dish with their prices in drops, and the gear that mutations put on the fighters. Drawing only.
+// The shop: five big samples by chance with their price in drops, or three flasks to choose a gift from. Also the gear that mutations
+// put on the fighters. Drawing only.
 ;(function() {
     'use strict'
-    var C = petriConfig, M = petriModels, H = petriHero, Clay = petriClay.Clay, TAU = Math.PI * 2, WHITE = [1, 1, 1]
+    var C = petriConfig, R = petriRules, M = petriModels, H = petriHero, Clay = petriClay.Clay, TAU = Math.PI * 2, WHITE = [1, 1, 1]
+    // Nutrient drops: the only money of the game.
+    var DROP = [1, 0.22, 0.52]
     var gl = null, kit = null, items = {}, gear = {}, shy = { t: -9999, i: -1 }, born = {}
-    var BIG = 1.30
-    // A row under the dish, where thumbs are; on a phone lying on its side a column to the right of the dish.
-    function place(i, side) { return side ? [5.45, (i - 1) * 3.35 + 0.75] : [(i - 1) * 2.60, 4.98] }
+    var BIG = 1.28, GAP = 2.05, ROW = 3.30
+    // Two rows of three; the sixth place is for the button of new ones. Gifts stand in one row.
+    function place(i, gift) { return gift ? [(i - 1) * GAP, 0] : i < 3 ? [(i - 1) * GAP, -ROW / 2] : [(i - 4) * GAP, ROW / 2] }
 
     function cone(g, at, dir, long, wide, colour) { g.tube([0, 0.5, 1].map(function(k) { return at.map(function(v, i) { return v + dir[i] * long * k }) }), function(k) { return wide * (1 - k) + 0.004 }, colour, 7) }
     function coil(turns, r, high, thick, colour) { var p = [], n = turns * 14; for (var i = 0; i <= n; i++) p.push([Math.cos(i / 14 * TAU) * r, i / n * high, Math.sin(i / 14 * TAU) * r]); return new Clay().of(0, 1).tube(p, thick, colour, 7) }
@@ -41,30 +44,31 @@
         if (strain === 'twin') { [-1, 1].forEach(function(s) { H.draw({ side: 0, c: 1, v: 2, x: x + s * 0.32 * k, y: y, z: z + 0.10, scale: 0.42 * k, roll: s * 0.12 + sway * 0.3, lean: 0.62, bare: true, mood: 'happy', fine: true, dim: dim }) }); return }
         gl.body(items[strain], { pos: [x, y + (strain === 'fist' ? 0.36 : 0), z + 0.12], scale: ({ fist: 2.1, coat: 0.62, bang: 0.66, dew: 0.66 }[strain] || 0.64) * k, yaw: strain === 'coat' ? 0 : sway * 2, lean: 0.72, roll: sway * 0.5, fur: 0.03, dim: dim })
     }
-    // One jump for a sample and its twin in the dish.
-    function hop(c, now) { return Math.abs(Math.sin(now / 230 + c * 0.8)) * 0.17 }
-    // Everything stands in the scene of my dish. A sample that cannot be taken is dim; a missing drop is an empty ring in its price.
-    function draw(pl, now, calm, side) {
-        if (!pl.offer) return
-        pl.offer.list.forEach(function(m, i) {
-            var at = place(i, side), key = pl.offer.id + ':' + i, t = born[key] || (born[key] = now + 110 + i * 70), k = calm ? 1 : Math.max(0.001, Math.min(1, (now - t) / 300)), no = shy.i === i ? Math.max(0, 1 - (now - shy.t) / 420) : 0, x = at[0] + Math.sin(now / 20) * no * 0.12, z = at[1]
-            var ok = petriRules.can(pl, m), lack = petriRules.lack(pl, m), price = petriRules.price(m), twin = ok && !m.strain && petriDish.twin(pl.cells, m.v, m.c) >= 0, dim = ok ? 1 : 0.42
-            k = k * (2 - k) * BIG
-            gl.mark(kit.disc, { pos: [x + 0.1, -0.35, z + 0.12], scale: 1.0 * k, mul: [0.03, 0.03, 0.04], alpha: 0.75, soft: true })
-            if (ok) gl.mark(kit.disc, { pos: [x, -0.02, z], scale: (0.92 + (calm ? 0 : Math.sin(now / 160 + i) * 0.05)) * k, mul: twin ? M.tint(m.c) : [1, 0.94, 0.70], alpha: 0.9, soft: true })
-            gl.body(kit.disc, { pos: [x, 0.0, z], scale: 0.62 * k, mul: m.strain ? [0.78, 0.95, 0.92] : [1, 0.98, 0.94], ghost: true, dim: ok ? 1 : 0.8 })
-            gl.glass(kit.clean, { pos: [x, 0.04, z], scale: 0.345 * k, mul: [0.85, 0.94, 0.97] })
-            if (m.strain) item(m.strain, x, 0.10 + (calm ? 0 : Math.sin(now / 520 + x) * 0.03), z - 0.05, 1.05 * k, now, calm, dim)
-            else {
-                H.draw({ side: 0, c: m.c, v: m.v, x: x, y: 0.06 + (calm || !ok ? 0 : twin ? hop(m.c, now) : Math.abs(Math.sin(now / 420 + i)) * 0.04), z: z + 0.10, scale: H.size(m.v) * 0.74 * k, lean: 0.58, roll: calm ? 0 : Math.sin(now / 480 + x) * 0.07, mood: ok ? 'happy' : '', fine: true, dim: dim })
-                gl.plate(m.v, x, 0.12, z + 0.82, 0.44, 14, 0.97, 0.10)
-            }
-            // The price: drops around the number.
-            price.forEach(function(c, n) {
-                var px = x + (m.strain ? (n - 1) * 0.46 : price.length > 1 ? n ? 0.60 : -0.60 : 0.58) * Math.min(1, k), miss = lack.indexOf(c) >= 0
-                if (miss) gl.mark(kit.hoop, { pos: [px, 0.40, z + 0.86], scale: 0.20 * (1 + no * 0.5), mul: M.tint(c), alpha: 1, over: true })
-                else gl.body(kit.drop, { pos: [px, 0.34, z + 0.86], scale: 0.20, stretch: [1, 0.9, 1], mul: M.tint(c), ghost: true })
-            })
+    // One little dish with something to take. `ok` is whether I can afford it, `lit` the colour of the light under it.
+    function stand(x, z, k, ok, lit, calm, now) {
+        gl.mark(kit.disc, { pos: [x + 0.1, -0.35, z + 0.12], scale: k, mul: [0.03, 0.03, 0.04], alpha: 0.75, soft: true })
+        if (lit) gl.mark(kit.disc, { pos: [x, -0.02, z], scale: (0.92 + (calm ? 0 : Math.sin(now / 200) * 0.04)) * k, mul: lit, alpha: 0.95, soft: true })
+        gl.body(kit.disc, { pos: [x, 0.0, z], scale: 0.62 * k, mul: [1, 0.98, 0.94], ghost: true, dim: ok ? 1 : 0.8 })
+        gl.glass(kit.clean, { pos: [x, 0.04, z], scale: 0.345 * k, mul: [0.85, 0.94, 0.97] })
+    }
+    function grow(key, now, wait, calm) { var t = born[key] || (born[key] = now + wait), k = calm ? 1 : Math.max(0.001, Math.min(1, (now - t) / 300)); return k * (2 - k) * BIG }
+    // What I cannot afford is dim; a sold place is an empty little dish.
+    function draw(pl, now, calm) {
+        if (pl.step === 'gift') {
+            pl.gifts.forEach(function(name, i) { var at = place(i, true), k = grow('gift' + name + i, now, i * 120, calm); stand(at[0], at[1], k, true, [1, 0.90, 0.45], calm, now); item(name, at[0], 0.12 + (calm ? 0 : Math.sin(now / 520 + i * 2) * 0.05), at[1] - 0.05, 1.05 * k, now, calm) })
+            return
+        }
+        pl.shelf.forEach(function(m, i) {
+            var at = place(i), k = grow(m ? m.id : 'none' + i, now, i * 60, calm), no = shy.i === i ? Math.max(0, 1 - (now - shy.t) / 420) : 0, x = at[0] + Math.sin(now / 20) * no * 0.12, z = at[1], ok = m && !R.no(pl, m), twin = ok && pl.cells.some(function(w) { return petriDish.alike(w, m) }), asleep, wide
+            stand(x, z, m ? k : k * 0.92, ok, ok ? twin ? M.tint(m.c) : [1, 0.94, 0.70] : null, calm, now)
+            if (!m) return
+            asleep = !R.fights(m)
+            H.draw({ side: 0, c: m.c, v: m.v, x: x, y: 0.06 + (calm || !ok ? 0 : Math.abs(Math.sin(now / 420 + i)) * 0.05), z: z + 0.10, scale: Math.min(1.25, H.size(m.v)) * 0.80 * k, lean: 0.50, roll: calm ? 0 : Math.sin(now / 480 + i) * 0.07, mood: asleep ? 'sleep' : ok ? 'happy' : '', fine: true, dim: ok ? 1 : 0.42 })
+            if (asleep && ok) H.bubble(x + 0.08, 0.50 * k, z + 0.55 * k, k * 0.8, now, calm)
+            // The price is the number itself: so many drops.
+            wide = m.v > 9 ? 0.40 : 0.31
+            petriBowl.number(m.v, m.c, x + 0.13, 0.12, z + 0.66 * k, 0.46, 16)
+            gl.body(kit.drop, { pos: [x + 0.13 - wide, 0.30, z + 0.66 * k], scale: 0.17 * (1 + no * 0.8), stretch: [0.9, 1.1, 0.9], mul: DROP, ghost: true, over: true })
         })
     }
 
@@ -80,5 +84,5 @@
         if (strains.fist && q.left && q.right) { var k = 1 + 0.35 * Math.min(3, strains.fist); q.left = q.left.slice(); q.right = q.right.slice(); q.left[3] *= k; q.right[3] *= k }
         if (strains.spring) q.y += 0.20 * q.scale
     }
-    window.petriBar = { init: init, reset: reset, draw: draw, item: item, dress: dress, gloves: gloves, place: place, hop: hop, refuse: function(i, now) { shy = { t: now, i: i } } }
+    window.petriBar = { init: init, reset: reset, draw: draw, item: item, dress: dress, gloves: gloves, place: place, DROP: DROP, GAP: GAP, ROW: ROW, refuse: function(i, now) { shy = { t: now, i: i } } }
 })()

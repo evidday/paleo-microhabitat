@@ -23,7 +23,7 @@
     // The rival acts at the pace of its level and hurries up when it is waited for. In a room there is a friend instead.
     function rival(g) {
         if (g.mode !== 'solo') return
-        wait -= C.tick * (g.players[0].ready ? 8 : 1)
+        wait -= C.tick * (g.players[0].step === 'ready' ? 8 : 1)
         if (wait > 0) return
         wait += C.levels[Math.min(C.levels.length - 1, g.level)].pace
         var a = petriBot.choose(g, 1, g.level)
