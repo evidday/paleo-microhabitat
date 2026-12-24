@@ -202,19 +202,24 @@
         function steel(o) { o.kind = 'steel'; now.solid.push(o) }
         function glass(m, o) { o.mesh = m; now.glass.push(o) }
         function mark(m, o) { o.mesh = m; (o.over ? now.over : now.marks).push(o); o.kind = 'mark' }
-        // A porcelain plate with a number. px is the smallest height on screen.
-        function plate(text, x, y, z, high, px, colour, ink) {
-            var one = Math.max(high, px * 1.36 / now.cam.px), h = one / 2, wide = 0, up = now.up, d = now.plates, i
-            text = String(text)
-            for (i = 0; i < text.length; i++) wide += glyphs[text[i]] ? glyphs[text[i]].step : 0.3
-            var size = one * 0.74, half = Math.max(h, wide * size / 2 + h * 0.5), ratio = half / h, bx = now.back
+        // Flat signs that always face the eye. `lift` puts one a little nearer than another.
+        function signs(x, y, z) {
+            var up = now.up, bx = now.back, d = now.plates
             function corner(px, py, a, b, c, e, k, lift) { d.push(x + px, y + up[1] * py + bx[1] * lift, z + up[2] * py + bx[2] * lift, a, b, c, e, k[0], k[1], k[2], k[3]) }
-            function quad(x0, y0, x1, y1, u0, v0, u1, v1, e, f, k, lift) {
+            return function(x0, y0, x1, y1, u0, v0, u1, v1, e, f, k, lift) {
                 corner(x0, y0, u0, v0, e, f, k, lift); corner(x1, y0, u1, v0, e, f, k, lift); corner(x1, y1, u1, v1, e, f, k, lift)
                 corner(x0, y0, u0, v0, e, f, k, lift); corner(x1, y1, u1, v1, e, f, k, lift); corner(x0, y1, u0, v1, e, f, k, lift)
             }
+        }
+        // A porcelain plate with a number. px is the smallest height on screen; the plate and the ink are greys or [r, g, b].
+        function plate(text, x, y, z, high, px, colour, ink) {
+            var one = Math.max(high, px * 1.36 / now.cam.px), h = one / 2, wide = 0, quad = signs(x, y, z), i
+            text = String(text)
+            var clay = colour.length ? colour : [colour, colour, colour * 1.01]
+            for (i = 0; i < text.length; i++) wide += glyphs[text[i]] ? glyphs[text[i]].step : 0.3
+            var size = one * 0.74, half = Math.max(h, wide * size / 2 + h * 0.5), ratio = half / h
             quad(-half - h * 0.12, -h * 1.12, half + h * 0.12, h * 1.12, -(ratio + 0.12) / 1.12, -1, (ratio + 0.12) / 1.12, 1, ratio / 1.12, 1 / 1.12, [2, ink, ink, ink], 0)
-            quad(-half, -h, half, h, -ratio, -1, ratio, 1, ratio, 1, [1, colour, colour, colour * 1.01], 0.004)
+            quad(-half, -h, half, h, -ratio, -1, ratio, 1, ratio, 1, [1].concat(clay), 0.004)
             var at = -wide * size / 2
             for (i = 0; i < text.length; i++) {
                 var g = glyphs[text[i]]
@@ -222,6 +227,12 @@
                 quad(at - size * 0.03, -size * 0.53, at + g.wide * size - size * 0.03, size * 0.53, g.u, g.v + g.h, g.u + g.w, g.v, 0, 0, [0, text[i] === '♥' ? 0.62 : ink, 0, 0], 0.008)
                 at += g.step * size
             }
+        }
+        // A bar of health, `share` of it full.
+        function bar(x, y, z, wide, px, share, colour) {
+            var h = px / 2 / now.cam.px, w = Math.max(wide / 2, h * 2), pad = h * 0.34, quad = signs(x, y, z), k = h - pad, long = Math.max(k * 2, (w - pad) * 2 * Math.max(0, Math.min(1, share))), n = long / 2 / k
+            quad(-w, -h, w, h, -w / h, -1, w / h, 1, w / h, 1, [1, 0.10, 0.11, 0.14], 0)
+            if (share > 0) quad(-w + pad, -k, -w + pad + long, k, -n, -1, n, 1, n, 1, [1].concat(colour), 0.004)
         }
 
         function common(s, name) {
@@ -354,7 +365,7 @@
 
         return {
             begin: begin, scene: scene, mood: function(c) { mood = c }, on: function(s) { now = s }, show: show, mesh: mesh, texture: texture, upload: upload,
-            body: body, colony: colony, agar: agar, steel: steel, glass: glass, mark: mark, plate: plate,
+            body: body, colony: colony, agar: agar, steel: steel, glass: glass, mark: mark, plate: plate, bar: bar,
             project: project, ground: ground, quality: quality,
             size: function() { return view },
             glOn: function() { return !gl.isContextLost() },

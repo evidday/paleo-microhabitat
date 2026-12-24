@@ -118,5 +118,8 @@
         return p
     }
 
-    window.petriHero = { init: init, draw: draw, size: size, actor: actor, strike: strike, suffer: suffer, pose: pose }
+    // Somebody asleep blows a bubble with the nose.
+    function bubble(x, y, z, scale, now, calm) { var k = calm ? 0.7 : 0.5 + Math.sin(now / 620) * 0.45; gl.glass(meshes.bubble || (meshes.bubble = gl.mesh(new petriClay.Clay().of(0, 1).ball(0, 0, 0, 1, 1, 1, [1, 1, 1], { rows: 9 }))), { pos: [x + 0.10 * k * scale, y + 0.06 * k * scale, z], scale: (0.05 + 0.17 * k) * scale, mul: [0.75, 0.92, 1] }) }
+
+    window.petriHero = { bubble: bubble, init: init, draw: draw, size: size, actor: actor, strike: strike, suffer: suffer, pose: pose }
 })()
