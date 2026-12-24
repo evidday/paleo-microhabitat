@@ -159,7 +159,9 @@ fs.readdirSync(path.join(src, 'petri')).filter(function(f) { return /\.js$/.test
 })
 ok(!fs.existsSync(path.join(src, '__lab.js')), 'No helper of the workshop is left in the game')
 var page = fs.readFileSync(path.join(src, 'index.html'), 'utf8')
-;(page.match(/(?:src|href)="[^"#:]+\?v=\d+"/g) || []).forEach(function(x) { ok(fs.existsSync(path.join(src, x.split('"')[1].split('?')[0])), 'The page asks for a file that exists: ' + x) })
+var asked = page.match(/(?:src|href)="[^"#:]+\?v=[\d.]+"/g) || []
+ok(asked.length > 20 && asked.length === (page.match(/<script src=/g) || []).length + (page.match(/<link rel="stylesheet"/g) || []).length, 'Every file of the page has a version: ' + asked.length)
+asked.forEach(function(x) { ok(fs.existsSync(path.join(src, x.split('"')[1].split('?')[0])), 'The page asks for a file that exists: ' + x) })
 ;(fs.readFileSync(path.join(src, 'petri', 'ui.js'), 'utf8').match(/\$\('([\w-]+)'\)/g) || []).forEach(function(x) { var name = x.slice(3, -2); ok(page.indexOf('id="' + name + '"') >= 0, 'The page has #' + name) })
 
 // --- whole matches
