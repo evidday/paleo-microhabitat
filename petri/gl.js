@@ -1,176 +1,366 @@
-// Laboratory renderer: smooth light, glass, soft shadows and colour that creeps across agar.
-// Vertex layout: position(3) normal(3) colour(3), the same as lowPolyGL.Geometry.
+// The renderer: perspective cameras, sun shadows, baked fungal relief, a queue of things to draw. WebGL 2, no libraries.
+// Every frame: begin(), then for each camera scene(...) and draw calls, then show().
 ;(function() {
     'use strict'
+    var S = petriShade, STRIDE = 48, WHITE = [1, 1, 1], ZERO = [0, 0, 0], SUN = [-0.52, 0.80, -0.30], TAU = Math.PI * 2
 
-    var VS = [
-        'precision highp float;',
-        'attribute vec3 aP,aN,aC;',
-        'uniform vec3 uRight,uUp,uEye,uTarget,uPos,uStretch;uniform vec2 uExtent;',
-        'uniform float uScale,uYaw,uLean,uRoll,uOutline;',
-        'varying vec3 vN,vC,vL;',
-        'vec3 spin(vec3 p){float c=cos(uRoll),s=sin(uRoll);p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);',
-        'c=cos(uYaw);s=sin(uYaw);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);',
-        'c=cos(uLean);s=sin(uLean);p.yz=vec2(p.y*c+p.z*s,p.z*c-p.y*s);return p;}',
-        'void main(){vL=aP;vC=aC;vN=spin(aN/uStretch);vec3 p=spin((aP+aN*uOutline)*uStretch)*uScale+uPos-uTarget;',
-        'gl_Position=vec4(dot(p,uRight)/uExtent.x,dot(p,uUp)/uExtent.y,-dot(p,uEye)/40.0,1.0);}'
-    ].join('\n')
+    function unit(v) { var l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+    function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 
-    var FS = [
-        'precision highp float;',
-        'uniform int uMode;uniform sampler2D uTex;uniform vec3 uMul,uEye,uFromA,uFromB,uToA,uToB;uniform float uAlpha,uSat,uFlash,uSpread,uSeed,uRadius,uVeins;',
-        'varying vec3 vN,vC,vL;',
-        'vec3 lit(vec3 c,float gloss){vec3 n=normalize(vN);vec3 l=normalize(vec3(-.45,.9,.4));float d=dot(n,l)*.5+.5;',
-        'float s=pow(max(0.,dot(n,normalize(l+uEye))),48.)*gloss;float rim=pow(1.-abs(dot(n,uEye)),3.);',
-        'vec3 shade=mix(c*c*.62+c*.12,c*1.06,smoothstep(.12,.82,d));return shade+s+rim*.16*(c+.25);}',
-        'float veins(vec2 p,float r){float a=atan(p.y,p.x);float w=sin(r*9.+uSeed*3.)*.35+sin(r*19.+uSeed)*.12;',
-        'float x=abs(fract((a+w)*1.11+uSeed)-.5);float y=abs(fract((a-w*1.4)*2.07+uSeed*1.7)-.5);',
-        'return max(smoothstep(.05,.0,x*r),smoothstep(.028,.0,y*r)*step(.34,r)*.7);}',
-        'float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
-        'float grain(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}',
-        'void main(){',
-        // Liquid agar: pigment from the solver, lit as a wet surface.
-        'if(uMode==5){vec2 q=vL.xz/uRadius*.5+.5;float e=1./96.;vec4 d=texture2D(uTex,q);',
-        'vec4 dx=texture2D(uTex,q+vec2(e,0.))-texture2D(uTex,q-vec2(e,0.));vec4 dy=texture2D(uTex,q+vec2(0.,e))-texture2D(uTex,q-vec2(0.,e));',
-        'vec4 lw=vec4(.5,.6,.4,1.2);vec3 n=normalize(vec3(-dot(dx,lw),1.15,-dot(dy,lw)));',
-        'vec3 agar=vec3(.975,.98,.978);float a=smoothstep(.03,.75,d.a);',
-        'float deep=grain(vL.xz*1.1+d.rg*3.);vec3 c=mix(agar,d.rgb*mix(.78,1.08,deep),a*.94);',
-        'c*=mix(1.,mix(.84,1.08,smoothstep(.35,1.,dot(n,normalize(vec3(-.45,.9,.4))))),a);',
-        'c+=pow(max(0.,dot(n,normalize(vec3(-.35,1.,.42)))),70.)*.16*a;float rim=length(vL.xz)/uRadius;c*=1.-smoothstep(.9,1.,rim)*.06;',
-        'gl_FragColor=vec4(c,1.);return;}',
-        // Fungal colony: woolly white margin, radial folds, darker old heart.
-        'if(uMode==6){float r=length(vL.xz),an=atan(vL.z,vL.x);vec2 w=vL.xz*5.+uSeed*9.;float f=grain(w)*.6+grain(w*2.7)*.4;',
-        'float lobes=sin(an*5.+uSeed*6.)*.05+sin(an*9.-uSeed*4.)*.035;float edge=uSpread*(.82+lobes)+(f-.5)*.22;',
-        'float body=smoothstep(edge,edge-.16,r);if(body<.02)discard;float k=r/max(.05,edge);',
-        'float fold=sin(an*(15.+floor(uSeed*5.))+sin(r*9.+uSeed*5.)*1.1)*.5+.5;fold=mix(.5,fold,smoothstep(.16,.5,k)*(1.-smoothstep(.72,.95,k)));',
-        'vec3 c=mix(uToA,uToB,smoothstep(.1,.8,k+f*.25-.1));c*=.74+fold*.36+f*.2;c=mix(c*.66,c,smoothstep(.0,.3,k));',
-        'c=mix(c,uFromA,smoothstep(.6,.96,k+f*.18-.08));float hair=grain(vec2(an*26.,r*5.+uSeed));',
-        'float alpha=body*mix(1.,.3+hair*.75,smoothstep(.74,1.,k));gl_FragColor=vec4(c+uFlash,alpha*uAlpha);return;}',
-        'if(uMode==2){float q=length(vL.xz);gl_FragColor=vec4(uMul,uAlpha*smoothstep(1.,.15,q));return;}',
-        'if(uMode==3){vec3 n=normalize(vN);float f=pow(1.-abs(dot(n,uEye)),2.);float s=pow(max(0.,dot(n,normalize(vec3(-.45,.9,.4)+uEye))),30.);',
-        'gl_FragColor=vec4(mix(uMul,vec3(1.),s),clamp(uAlpha*(.35+f)+s*.6,0.,1.));return;}',
-        'if(uMode==4){gl_FragColor=vec4(uMul,uAlpha);return;}',
-        'if(uMode==1){float r=length(vL.xz)/uRadius;float g=clamp(vL.z/uRadius*.55+.5,0.,1.);',
-        'float edge=uSpread*1.45+sin(atan(vL.z,vL.x)*7.+uSeed*6.)*.07+sin(atan(vL.z,vL.x)*13.-uSeed)*.04;',
-        'float k=smoothstep(0.,.07,edge-r);vec3 from=mix(uFromA,uFromB,g),to=mix(uToA,uToB,g);vec3 c=mix(from,to,k);',
-        'float v=veins(vL.xz,r)*uVeins*k;c=mix(c,mix(c,vec3(1.),.62),v);',
-        'c+=smoothstep(.1,.0,abs(edge-r))*step(.02,uSpread)*step(uSpread,.98)*.35;',
-        'gl_FragColor=vec4(lit(c*vC,.12)+uFlash,1.);return;}',
-        'vec3 c=vC*uMul;float y=dot(c,vec3(.3,.59,.11));c=mix(vec3(y*.35+.45),c,uSat);',
-        'gl_FragColor=vec4(mix(lit(c,.32),vec3(1.),uFlash),uAlpha);}'
-    ].join('\n')
+    function turn(o) {
+        var y = o.yaw || 0, r = o.roll || 0, l = o.lean || 0, cy = Math.cos(y), sy = Math.sin(y), cr = Math.cos(r), sr = Math.sin(r), cl = Math.cos(l), sl = Math.sin(l)
+        // Roll around z, then yaw around y, then a lean away from the viewer around x.
+        var a = [cr * cy, sr, -cr * sy], b = [-sr * cy, cr, sr * sy], c = [sy, 0, cy]
+        return [a, b, c].reduce(function(m, v) { m.push(v[0], v[1] * cl + v[2] * sl, v[2] * cl - v[1] * sl); return m }, [])
+    }
 
     function create(canvas) {
-        var gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false })
-        if (!gl) throw Error('WebGL недоступен')
+        var gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })
+        if (!gl) throw Error('WebGL 2 недоступен')
+        var coarse = matchMedia('(pointer: coarse)').matches, progs = {}, scenes = [], now = null, view = { w: 1, h: 1, ratio: 1 }, bound = null
+        // Weak devices lower their own quality: `ratio` caps the pixels, `fur` the number of hair layers.
+        var quality = { ratio: coarse ? 1.75 : 2, fur: coarse ? 0.6 : 1 }, slow = 0, stamp = 0
+
+        // ---------- programs ----------
         function shader(type, src) {
             var s = gl.createShader(type)
-            gl.shaderSource(s, src)
-            gl.compileShader(s)
+            gl.shaderSource(s, src); gl.compileShader(s)
             if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s))
             return s
         }
-        var program = gl.createProgram()
-        gl.attachShader(program, shader(gl.VERTEX_SHADER, VS))
-        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FS))
-        gl.linkProgram(program)
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-        gl.useProgram(program)
-        gl.enable(gl.DEPTH_TEST)
-        gl.enable(gl.BLEND)
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-
-        var U = {}, A = ['aP', 'aN', 'aC'].map(function(n) { return gl.getAttribLocation(program, n) })
-        ;['Right', 'Up', 'Eye', 'Target', 'Pos', 'Stretch', 'Extent', 'Scale', 'Yaw', 'Lean', 'Roll', 'Outline', 'Mode', 'Mul', 'FromA', 'FromB',
-            'Tex', 'ToA', 'ToB', 'Alpha', 'Sat', 'Flash', 'Spread', 'Seed', 'Radius', 'Veins'].forEach(function(n) { U[n] = gl.getUniformLocation(program, 'u' + n) })
-        var camera = { pitch: 0.92, zoom: 10, target: [0, 0, 0] }, view = { w: 1, h: 1, ex: 1, ey: 1 }, WHITE = [1, 1, 1], ZERO = [0, 0, 0]
-
-        function begin() {
-            var rect = canvas.getBoundingClientRect(), ratio = Math.min(devicePixelRatio || 1, 2)
-            var w = Math.max(1, Math.round(rect.width * ratio)), h = Math.max(1, Math.round(rect.height * ratio))
-            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
-            view = { w: rect.width || 1, h: rect.height || 1, ex: camera.zoom, ey: camera.zoom * h / w }
-            gl.viewport(0, 0, w, h)
-            gl.clearColor(0, 0, 0, 0)
-            gl.depthMask(true)   // glass turns depth writing off, and then clear() would silently keep the old depth
-            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-            var c = Math.cos(camera.pitch), s = Math.sin(camera.pitch)
-            gl.uniform3f(U.Right, 1, 0, 0)
-            gl.uniform3f(U.Up, 0, c, -s)
-            gl.uniform3f(U.Eye, 0, s, c)
-            gl.uniform3fv(U.Target, camera.target)
-            gl.uniform2f(U.Extent, view.ex, view.ey)
+        function build(name) {
+            var p = gl.createProgram(), u = {}, i, info
+            gl.attachShader(p, shader(gl.VERTEX_SHADER, S[name][0]))
+            gl.attachShader(p, shader(gl.FRAGMENT_SHADER, S[name][1]))
+            ;['aP', 'aN', 'aC', 'aM', 'aQ', 'aK'].forEach(function(a, n) { gl.bindAttribLocation(p, n < 4 ? n : n - 3, a) })
+            gl.linkProgram(p)
+            if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(name + ': ' + gl.getProgramInfoLog(p))
+            for (i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { info = gl.getActiveUniform(p, i); u[info.name] = { at: gl.getUniformLocation(p, info.name), type: info.type } }
+            progs[name] = { p: p, u: u }
+            gl.useProgram(p)
+            Object.keys({ uShade: 0, uInk: 1, uOwn: 2, uRelief: 3, uCoat: 4, uHair: 5, uGlyph: 6 }).forEach(function(n, k) { if (u[n]) gl.uniform1i(u[n].at, k) })
+        }
+        function use(name) { if (bound !== progs[name]) { bound = progs[name]; gl.useProgram(bound.p) } return bound }
+        function set(name, v) {
+            var u = bound.u[name] || bound.u[name + '[0]']
+            if (!u || v === undefined) return
+            if (u.type === gl.FLOAT) gl.uniform1f(u.at, v)
+            else if (u.type === gl.INT) gl.uniform1i(u.at, v)
+            else if (u.type === gl.FLOAT_VEC2) gl.uniform2fv(u.at, v)
+            else if (u.type === gl.FLOAT_VEC3) gl.uniform3fv(u.at, v)
+            else if (u.type === gl.FLOAT_VEC4) gl.uniform4fv(u.at, v)
+            else if (u.type === gl.FLOAT_MAT3) gl.uniformMatrix3fv(u.at, false, v)
+            else if (u.type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(u.at, false, v)
         }
 
+        // ---------- meshes ----------
+        // geo.data: position, normal, colour, material (fuzz, gloss, glow), twelve numbers for a vertex.
         function mesh(geo) {
-            var buffer = gl.createBuffer()
+            var vao = gl.createVertexArray(), buffer = gl.createBuffer()
+            gl.bindVertexArray(vao)
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
             gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.data), gl.STATIC_DRAW)
-            return { buffer: buffer, count: geo.data.length / 9 }
+            for (var i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, STRIDE, i * 12) }
+            // Velvet triangles stand first: hair layers repeat only them.
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array((geo.fur || []).concat(geo.index)), gl.STATIC_DRAW)
+            gl.bindVertexArray(null)
+            return { vao: vao, count: geo.index.length + (geo.fur || []).length, fur: (geo.fur || []).length }
+        }
+        // A round sheet of rings, dense enough to be lifted by the relief of a colony.
+        function sheet(rings, parts) {
+            return mesh(new petriClay.Clay().net(rings, parts, function(i, j) { var r = i / rings, a = j / parts * TAU; this.push([Math.cos(a) * r, 0, Math.sin(a) * r], [0, 1, 0], WHITE) }))
         }
 
-        function draw(m, o) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer)
-            A.forEach(function(a, i) {
-                gl.enableVertexAttribArray(a)
-                gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 36, i * 12)
-            })
-            var mode = o.mode || 0
-            gl.uniform1i(U.Mode, mode)
-            gl.uniform3fv(U.Pos, o.pos || ZERO)
-            gl.uniform3fv(U.Stretch, o.stretch || WHITE)
-            gl.uniform1f(U.Scale, o.scale === undefined ? 1 : o.scale)
-            gl.uniform1f(U.Yaw, o.yaw || 0)
-            gl.uniform1f(U.Lean, o.lean || 0)
-            gl.uniform1f(U.Roll, o.roll || 0)
-            gl.uniform1f(U.Outline, o.outline || 0)
-            gl.uniform3fv(U.Mul, o.mul || WHITE)
-            gl.uniform1f(U.Alpha, o.alpha === undefined ? 1 : o.alpha)
-            gl.uniform1f(U.Sat, o.sat === undefined ? 1 : o.sat)
-            gl.uniform1f(U.Flash, o.flash || 0)
-            if (o.tex) gl.bindTexture(gl.TEXTURE_2D, o.tex)
-            if (mode === 5) gl.uniform1f(U.Radius, o.radius)
-            if (mode === 1 || mode === 6) {
-                gl.uniform3fv(U.FromA, o.from[0]); gl.uniform3fv(U.FromB, o.from[1])
-                gl.uniform3fv(U.ToA, o.to[0]); gl.uniform3fv(U.ToB, o.to[1])
-                gl.uniform1f(U.Spread, o.spread); gl.uniform1f(U.Seed, o.seed)
-                gl.uniform1f(U.Radius, o.radius); gl.uniform1f(U.Veins, o.veins)
+        // ---------- textures ----------
+        function options(kind, min, mag, wrap) {
+            gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, mag)
+            gl.texParameteri(kind, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(kind, gl.TEXTURE_WRAP_T, wrap)
+        }
+        function texture() { var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); options(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE); return t }
+        function upload(t, n, pixels) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels) }
+        // Relief of the four kinds of colonies is computed once on the video card.
+        function bake() {
+            var n = 512, levels = 9, quad = mesh(new petriClay.Clay().net(1, 1, function(i, j) { this.push([i * 2 - 1, j * 2 - 1, 0], ZERO, WHITE) }))
+            var out = [0, 1].map(function(k) {
+                var t = gl.createTexture()
+                gl.activeTexture(gl.TEXTURE3 + k); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t)
+                gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, n, n, 4)
+                options(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
+                return t
+            }), fb = gl.createFramebuffer()
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+            gl.viewport(0, 0, n, n)
+            gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND)
+            use('bake')
+            gl.bindVertexArray(quad.vao)
+            for (var kind = 0; kind < 4; kind++) {
+                out.forEach(function(t, k) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, t, 0, kind) })
+                gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+                set('uKind', kind)
+                gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0)
             }
-            gl.depthMask(mode < 2 || mode === 5)
-            gl.drawArrays(gl.TRIANGLES, 0, m.count)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.deleteFramebuffer(fb)
+            out.forEach(function(t, k) { gl.activeTexture(gl.TEXTURE3 + k); gl.generateMipmap(gl.TEXTURE_2D_ARRAY) })
+            // Hair: random dots, brighter in the middle, the same at opposite edges.
+            var m = 256, hair = new Uint8Array(m * m * 4), seed = 7
+            function next() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+            for (var i = 0; i < 5200; i++) {
+                var x = next() * m, y = next() * m, r = 1.1 + next() * 1.5, high = 90 + next() * 165
+                for (var b = -3; b <= 3; b++) for (var a = -3; a <= 3; a++) {
+                    var px = Math.floor(x) + a, py = Math.floor(y) + b, d = Math.hypot(px + 0.5 - x, py + 0.5 - y) / r, at = (((py % m) + m) % m * m + ((px % m) + m) % m) * 4
+                    if (d < 1) hair[at] = Math.max(hair[at], high * (1 - d * d * 0.7))
+                }
+            }
+            gl.activeTexture(gl.TEXTURE5)
+            gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, m, m, 0, gl.RGBA, gl.UNSIGNED_BYTE, hair)
+            gl.generateMipmap(gl.TEXTURE_2D)
+            options(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.REPEAT)
+        }
+        // Digits for the number plates, drawn once with the font of the game.
+        var glyphs = {}, SIGNS = '0123456789?♥+'
+        function lettering() {
+            var c = document.createElement('canvas'), x = c.getContext('2d'), size = 116
+            c.width = 1024; c.height = 256
+            x.font = '400 ' + size + 'px Russo, sans-serif'
+            x.textBaseline = 'middle'; x.fillStyle = '#fff'
+            var px = 6, py = 64
+            SIGNS.split('').forEach(function(s) {
+                var w = x.measureText(s).width
+                if (px + w + 12 > 1024) { px = 6; py += 128 }
+                x.fillText(s, px, py + 4)
+                glyphs[s] = { u: (px - 4) / 1024, v: (py - 62) / 256, w: (w + 8) / 1024, h: 124 / 256, wide: (w + 8) / size, step: w / size }
+                px += w + 14
+            })
+            gl.activeTexture(gl.TEXTURE6)
+            gl.bindTexture(gl.TEXTURE_2D, lettering.tex || (lettering.tex = gl.createTexture()))
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c)
+            gl.generateMipmap(gl.TEXTURE_2D)
+            options(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
         }
 
-        function project(p) {
-            var c = Math.cos(camera.pitch), s = Math.sin(camera.pitch), t = camera.target
-            var up = (p[1] - t[1]) * c - (p[2] - t[2]) * s
-            return { x: ((p[0] - t[0]) / view.ex * 0.5 + 0.5) * view.w, y: (0.5 - up / view.ey * 0.5) * view.h }
+        // ---------- shadow maps ----------
+        function shade(n) {
+            var t = gl.createTexture(), fb = gl.createFramebuffer()
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t)
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, n, n)
+            options(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0)
+            gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            return { tex: t, fb: fb, n: n }
         }
 
-        function texture() {
-            var tex = gl.createTexture()
-            gl.bindTexture(gl.TEXTURE_2D, tex)
-            ;[[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(function(x) { gl.texParameteri(gl.TEXTURE_2D, x[0], x[1]) })
-            return tex
+        // ---------- cameras ----------
+        // cam: target on the table, pitch, px (pixels of one unit at the target), x and y (where the target stands on screen), lens.
+        function look(cam) {
+            var s = Math.sin(cam.pitch), c = Math.cos(cam.pitch), dist = view.h / cam.px * (cam.lens || 1.55), f = cam.px * dist, t = cam.target
+            var eye = [t[0], t[1] + s * dist, t[2] + c * dist], near = dist * 0.25, far = dist * 3, w = view.w, h = view.h
+            var up = [0, c, -s], back = [0, s, c], a = 2 * f / w, b = 2 * f / h, sx = 1 - 2 * cam.x / w, sy = 2 * cam.y / h - 1, d = -(far + near) / (far - near), e = -2 * far * near / (far - near)
+            // Rows of the product of projection and view.
+            var tx = -eye[0], ty = -dot(up, eye), tz = -dot(back, eye)
+            var m = new Float32Array([a, b * 0, 0, 0, sx * back[1], b * up[1] + sy * back[1], d * back[1], -back[1], sx * back[2], b * up[2] + sy * back[2], d * back[2], -back[2], a * tx + sx * tz, b * ty + sy * tz, d * tz + e, -tz])
+            return { cam: cam, m: m, eye: eye, f: f, up: up, back: back, dist: dist }
         }
-        function upload(tex, n, pixels) {
-            gl.bindTexture(gl.TEXTURE_2D, tex)
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        function sunView(at, radius, texels) {
+            var l = unit(SUN), right = unit(cross([0, 0, 1], l)), up = cross(l, right), step = radius * 2 / texels, x = Math.round(dot(right, at) / step) * step, y = Math.round(dot(up, at) / step) * step, z = dot(l, at), r = radius, d = radius + 6
+            return new Float32Array([right[0] / r, up[0] / r, -l[0] / d, 0, right[1] / r, up[1] / r, -l[1] / d, 0, right[2] / r, up[2] / r, -l[2] / d, 0, -x / r, -y / r, z / d, 1])
         }
 
-        // Screen point to the horizontal plane at the given height.
-        function ground(px, py, height) {
-            var c = Math.cos(camera.pitch), s = Math.sin(camera.pitch), t = camera.target
-            var up = (1 - py / view.h * 2) * view.ey
-            return { x: t[0] + (px / view.w * 2 - 1) * view.ex, z: t[2] - (up - (height - t[1]) * c) / s }
+        // ---------- the queue ----------
+        function begin() {
+            var rect = canvas.getBoundingClientRect(), t = performance.now()
+            // A long row of slow frames means the device is weak.
+            if (stamp && t - stamp < 200) { slow = t - stamp > 27 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 45 && quality.ratio > 1) { quality.ratio = Math.max(1, quality.ratio - 0.35); quality.fur *= 0.7; slow = 0 } }
+            stamp = t
+            var ratio = Math.min(devicePixelRatio || 1, quality.ratio), w = Math.max(1, Math.round(rect.width * ratio)), h = Math.max(1, Math.round(rect.height * ratio))
+            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+            view = { w: rect.width || 1, h: rect.height || 1, ratio: ratio }
+            scenes = []
         }
+        // `cast` is the part of the table that gets shadows: { at, radius, map }. A scene may borrow the sun of another one: { like }.
+        var DARKLESS = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0, 1])
+        // The colour of the lamp over the table.
+        var mood = [1, 1, 1]
+        function scene(cam, cast) {
+            now = look(cam)
+            now.cast = cast; now.solid = []; now.colonies = []; now.marks = []; now.bodies = []; now.glass = []; now.over = []; now.plates = []
+            now.map = maps[cast.like ? cast.like.cast.map : cast.map || 'dish']
+            now.sun = cast.like ? cast.like.sun : cast.map ? sunView(cast.at, cast.radius, now.map.n) : DARKLESS
+            scenes.push(now)
+            return now
+        }
+        function form(o) { var s = o.scale === undefined ? 1 : o.scale, k = o.stretch || WHITE; return [s * k[0], s * k[1], s * k[2]] }
+        function body(m, o) { o.mesh = m; (o.alpha < 1 || o.over ? now.over : now.bodies).push(o) }
+        function colony(o) { now.colonies.push(o) }
+        function agar(o) { o.kind = 'agar'; now.solid.push(o) }
+        function steel(o) { o.kind = 'steel'; now.solid.push(o) }
+        function glass(m, o) { o.mesh = m; now.glass.push(o) }
+        function mark(m, o) { o.mesh = m; (o.over ? now.over : now.marks).push(o); o.kind = 'mark' }
+        // A porcelain plate with a number. px is the smallest height on screen.
+        function plate(text, x, y, z, high, px, colour, ink) {
+            var one = Math.max(high, px * 1.36 / now.cam.px), h = one / 2, wide = 0, up = now.up, d = now.plates, i
+            text = String(text)
+            for (i = 0; i < text.length; i++) wide += glyphs[text[i]] ? glyphs[text[i]].step : 0.3
+            var size = one * 0.74, half = Math.max(h, wide * size / 2 + h * 0.5), ratio = half / h, bx = now.back
+            function corner(px, py, a, b, c, e, k, lift) { d.push(x + px, y + up[1] * py + bx[1] * lift, z + up[2] * py + bx[2] * lift, a, b, c, e, k[0], k[1], k[2], k[3]) }
+            function quad(x0, y0, x1, y1, u0, v0, u1, v1, e, f, k, lift) {
+                corner(x0, y0, u0, v0, e, f, k, lift); corner(x1, y0, u1, v0, e, f, k, lift); corner(x1, y1, u1, v1, e, f, k, lift)
+                corner(x0, y0, u0, v0, e, f, k, lift); corner(x1, y1, u1, v1, e, f, k, lift); corner(x0, y1, u0, v1, e, f, k, lift)
+            }
+            quad(-half - h * 0.12, -h * 1.12, half + h * 0.12, h * 1.12, -(ratio + 0.12) / 1.12, -1, (ratio + 0.12) / 1.12, 1, ratio / 1.12, 1 / 1.12, [2, ink, ink, ink], 0)
+            quad(-half, -h, half, h, -ratio, -1, ratio, 1, ratio, 1, [1, colour, colour, colour * 1.01], 0.004)
+            var at = -wide * size / 2
+            for (i = 0; i < text.length; i++) {
+                var g = glyphs[text[i]]
+                if (!g) continue
+                quad(at - size * 0.03, -size * 0.53, at + g.wide * size - size * 0.03, size * 0.53, g.u, g.v + g.h, g.u + g.w, g.v, 0, 0, [0, text[i] === '♥' ? 0.62 : ink, 0, 0], 0.008)
+                at += g.step * size
+            }
+        }
+
+        function common(s, name) {
+            var p = use(name)
+            if (p.scene === s) return
+            p.scene = s
+            set('uView', s.m); set('uSun', s.sun); set('uEye', s.eye); set('uTexel', 1 / s.map.n); set('uTime', stamp / 1000 % 3600); set('uMood', mood)
+        }
+        function furOf(o, s) {
+            if (!o.fur || quality.fur < 0.3) return 1
+            var size = form(o)[0] * s.cam.px * view.ratio
+            return size < 34 ? 1 : Math.round(Math.min(12, size / 9) * quality.fur) || 1
+        }
+        function put(o, layers) {
+            set('uTurn', turn(o)); set('uPos', o.pos || ZERO); set('uForm', form(o))
+            gl.bindVertexArray(o.mesh.vao)
+            gl.drawElements(gl.TRIANGLES, o.mesh.count, gl.UNSIGNED_INT, 0)
+            if (layers < 2 || !o.mesh.fur) return
+            set('uFirst', 1)
+            gl.drawElementsInstanced(gl.TRIANGLES, o.mesh.fur, gl.UNSIGNED_INT, 0, layers - 1)
+            set('uFirst', 0)
+        }
+        function layersOf(o, s) { return Math.max(1, Math.round(Math.min(o.coat || 10, o.grow[0] * s.cam.px * view.ratio / 8) * quality.fur)) }
+
+        function shadows(s) {
+            var map = s.map
+            if (!s.cast.map) return
+            gl.bindFramebuffer(gl.FRAMEBUFFER, map.fb)
+            gl.viewport(0, 0, map.n, map.n)
+            gl.clear(gl.DEPTH_BUFFER_BIT)
+            use('castBody'); bound.scene = null
+            set('uView', s.sun); set('uLayers', 1); set('uFur', 0)
+            s.bodies.forEach(function(o) { if (!o.ghost) put(o, 1) })
+            use('castColony'); bound.scene = null
+            set('uView', s.sun); set('uLayers', 1)
+            s.colonies.forEach(function(o) { set('uPos', o.pos); set('uGrow', o.grow); set('uKind', o.kind); gl.bindVertexArray(low.vao); gl.drawElements(gl.TRIANGLES, low.count, gl.UNSIGNED_INT, 0) })
+        }
+        function paint(s, first) {
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, s.map.tex)
+            if (!first) gl.clear(gl.DEPTH_BUFFER_BIT)
+            gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true)
+            gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST)
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+            s.marks.forEach(function(o) { if (o.under) marks(s, o) })
+            gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST)
+            s.solid.forEach(function(o) {
+                common(s, o.kind)
+                if (o.ink) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.ink) }
+                if (o.own) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, o.own) }
+                Object.keys(o.set).forEach(function(k) { set(k, o.set[k]) })
+                set('uPos', o.pos)
+                gl.bindVertexArray(flat.vao); gl.drawElements(gl.TRIANGLES, flat.count, gl.UNSIGNED_INT, 0)
+            })
+            gl.enable(gl.BLEND)
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+            s.colonies.forEach(function(o) {
+                common(s, 'colony')
+                var n = layersOf(o, s), m = o.grow[0] * s.cam.px * view.ratio > 60 ? high : low
+                set('uPos', o.pos); set('uGrow', o.grow); set('uKind', o.kind); set('uLayers', n); set('uAlpha', o.alpha); set('uFlash', o.flash || 0)
+                set('uHeart', o.heart); set('uBody', o.body); set('uPale', o.pale)
+                gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, n)
+            })
+            // Contact shade lies on whatever is below, so it ignores depth.
+            gl.disable(gl.DEPTH_TEST)
+            s.marks.forEach(function(o) { if (!o.under) marks(s, o) })
+            gl.enable(gl.DEPTH_TEST)
+            gl.disable(gl.BLEND)
+            s.bodies.forEach(function(o) { skin(s, o) })
+            gl.enable(gl.BLEND)
+            gl.depthMask(false)
+            gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+            gl.enable(gl.CULL_FACE)
+            s.glass.forEach(function(o) {
+                common(s, 'glass')
+                set('uMul', o.mul || WHITE); set('uAlpha', o.alpha === undefined ? 1 : o.alpha); set('uWet', o.wet || 0); set('uFrost', o.frost || 0); set('uLip', o.lip || 0)
+                gl.cullFace(o.flip ? gl.BACK : gl.FRONT); put(o, 1)
+                gl.cullFace(o.flip ? gl.FRONT : gl.BACK); put(o, 1)
+            })
+            gl.disable(gl.CULL_FACE)
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+            if (s.plates.length) {
+                // Numbers are for reading: nothing may cover them.
+                gl.disable(gl.DEPTH_TEST)
+                common(s, 'plate')
+                gl.bindVertexArray(plates.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plates.buffer)
+                gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s.plates), gl.DYNAMIC_DRAW)
+                gl.drawArrays(gl.TRIANGLES, 0, s.plates.length / 11)
+                gl.enable(gl.DEPTH_TEST)
+            }
+            s.over.forEach(function(o) { if (o.kind === 'mark') marks(s, o); else { gl.depthMask(true); skin(s, o); gl.depthMask(false) } })
+            gl.depthMask(true)
+        }
+        function marks(s, o) { common(s, 'mark'); set('uMul', o.mul || WHITE); set('uAlpha', o.alpha); set('uSoft', o.soft ? 1 : 0); put(o, 1) }
+        function skin(s, o) {
+            var n = furOf(o, s)
+            common(s, 'body')
+            set('uMul', o.mul || WHITE); set('uAlpha', o.alpha === undefined ? 1 : o.alpha); set('uFlash', o.flash || 0); set('uDim', o.dim || 1)
+            set('uFine', form(o)[0] * s.cam.px * view.ratio > 60 ? 1 : 0); set('uLayers', n); set('uFur', o.fur || 0); set('uGrain', form(o)[0] * s.cam.px * view.ratio > 260 || o.over ? 95 : 46)
+            put(o, n)
+        }
+        function show() {
+            gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true)
+            scenes.forEach(shadows)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.viewport(0, 0, canvas.width, canvas.height)
+            gl.clearColor(0.55, 0.57, 0.59, 1)
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+            scenes.forEach(function(s, i) { paint(s, !i) })
+        }
+
+        // ---------- screen and table ----------
+        function project(s, p) {
+            var e = s.eye, d = [p[0] - e[0], p[1] - e[1], p[2] - e[2]], z = -dot(s.back, d)
+            return { x: s.cam.x + s.f * d[0] / z, y: s.cam.y - s.f * dot(s.up, d) / z, z: z }
+        }
+        // The point under a pixel at the given height; `along` instead gives the point at that distance from the eye.
+        function ground(s, px, py, height, along) {
+            var a = (px - s.cam.x) / s.f, b = (s.cam.y - py) / s.f, d = [a, s.up[1] * b - s.back[1], s.up[2] * b - s.back[2]], k = along ? along : (height - s.eye[1]) / d[1]
+            return { x: s.eye[0] + d[0] * k, y: s.eye[1] + d[1] * k, z: s.eye[2] + d[2] * k }
+        }
+
+        ;['bake', 'steel', 'agar', 'colony', 'body', 'glass', 'mark', 'plate', 'castBody', 'castColony'].forEach(build)
+        var maps = { field: shade(coarse ? 1536 : 2048), dish: shade(1024) }, high = sheet(22, 56), low = sheet(9, 28), flat = sheet(1, 72), plates = { vao: gl.createVertexArray(), buffer: gl.createBuffer() }
+        gl.bindVertexArray(plates.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plates.buffer)
+        ;[[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(function(a) { gl.enableVertexAttribArray(a[0]); gl.vertexAttribPointer(a[0], a[1], gl.FLOAT, false, 44, a[2]) })
+        gl.bindVertexArray(null)
+        bake()
+        lettering()
+        document.fonts.load('400 60px Russo').then(lettering, function() {})
 
         return {
-            camera: camera, begin: begin, mesh: mesh, draw: draw, texture: texture, upload: upload, project: project, ground: ground,
-            unit: function() { return view.w / view.ex / 2 },
+            begin: begin, scene: scene, mood: function(c) { mood = c }, on: function(s) { now = s }, show: show, mesh: mesh, texture: texture, upload: upload,
+            body: body, colony: colony, agar: agar, steel: steel, glass: glass, mark: mark, plate: plate,
+            project: project, ground: ground, quality: quality,
+            size: function() { return view },
             glOn: function() { return !gl.isContextLost() },
-            dispose: function() { gl.deleteProgram(program) }
+            dispose: function() { var x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext() }
         }
     }
 
-    window.petriGL = { create: create }
+    window.petriGL = { create: create, turn: turn }
 })()

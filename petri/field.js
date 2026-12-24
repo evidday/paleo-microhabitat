@@ -1,71 +1,92 @@
-// The shared dish on screen: hexes with colonies, marching mushrooms, mothers, vials. Reads state and events, never changes the game.
+// The shared dish on screen: colonies on hexes, marching and brawling mushrooms, mothers, vials. Reads state and events, never changes the game.
 ;(function() {
     'use strict'
-    var C = petriConfig, M = petriModels, INK = '#20262a', HEX = C.hex * 0.95
-    var gl, kit, env, reduced, units = {}, thrown = [], shots = [], waves = [], tiles = {}, vials = {}, mothers = [{}, {}], stain = 0
-    // Sides are cream and charcoal; bright colours are left to species.
-    var FILL = [[1, 1, 1], [0.24, 0.26, 0.32]], PLATE = ['#ffffff', '#2b2f3a'], TEXT = [INK, '#ffffff']
+    var C = petriConfig, M = petriModels, H = petriHero, INK = '#20262a', HEX = C.hex
+    var gl, kit, env, reduced, units = {}, thrown = [], shots = [], waves = [], clouds = [], splats = [], tiles = {}, vials = {}, mothers = [{}, {}], stain = 0, clock = 0
     var SURPRISE = { rain: 'ГРИБНОЙ ДОЖДЬ!', double: 'МЕЛКИЕ УДВОИЛИСЬ!', giant: 'ГИГАНТ!', clone: 'КЛОН!', frost: 'ЗАМОРОЗКА!', rainbow: 'РАДУГА!' }
+    var SHOUT = { 1: ['ПУЗОМ!', 'БУМ-ПС!'], 2: ['БАМ!', 'ХУК!', 'БДЫЩ!'], 4: ['ТЬФУ!', 'ПЛЮХ!'], 3: ['ФОКУС!'], 7: ['ТАНЦУЙ!'], 5: ['ШЛЁП!'] }
+    var HABIT = { 1: 0, 2: 1, 4: 2 }   // which relief a colony of this colour has
 
+    var MOLD = [0.42, 0.50, 0.28], truce = false
     function init(e) { env = e; gl = e.gl; kit = e.kit; reduced = e.reduced }
-    function reset() { units = {}; thrown = []; shots = []; waves = []; tiles = {}; vials = {}; mothers = [{}, {}] }
+    function reset() { units = {}; thrown = []; shots = []; waves = []; clouds = []; splats = []; tiles = {}; vials = {}; mothers = [fresh(), fresh()] }
+    function fresh() { return { a: H.actor() } }
     function back(k) { k = Math.max(0, Math.min(1, k)); var c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2) }
     function since(now, t, life) { return t === undefined || now < t ? 1 : Math.min(1, (now - t) / life) }
     function skin(u) { return u.o === env.viewer() ? 0 : 1 }
     function who(id) { return id < 0 ? mothers[-1 - id] : units[id] }
+    function pick(list, n) { return list[n % list.length] }
 
     // ---------- events ----------
-    // A mushroom from a dish jumps to the table: `from` is a place of the scene.
-    function launch(id, from, now) { units[id] = { x: from.x, z: from.z, from: from, t: now } }
+    // A mushroom from a dish jumps to the table: `from` is a place close to the eye where the dish seems to be.
+    function launch(id, from, now) { units[id] = { x: from.x, z: from.z, from: from, t: now, a: H.actor() } }
 
     function play(e, g, now) {
         var a, b, p, t
         if (e.kind === 'blow' || e.kind === 'heal') {
             a = who(e.a); b = who(e.b)
             if (!a || !b || a.x === undefined || b.x === undefined) return
-            var far = Math.hypot(a.x - b.x, a.z - b.z) > 1.35, c = e.a < 0 ? null : a.u && a.u.c
-            if (far) {
-                shots.push({ a: { x: a.x, z: a.z }, b: b, t: now, life: 240, colour: e.kind === 'heal' ? [0.1, 0.8, 0.4] : c ? M.tint(c) : [0.95, 0.96, 0.97] })
-                a.puff = now
-            } else a.lunge = { t: now, x: (b.x - a.x), z: (b.z - a.z) }
-            if (e.kind === 'heal') { b.patch = now + 220; env.word('+', b.x, b.z, '#0f8a45', 500); petriSound.play('heal', e.id); return }
-            b.hit = now + (far ? 220 : 90)
-            if (b.u) { env.burst(b.x, b.z, M.tint(b.u.c), e.strong ? 5 : 2, 1); env.stain(b.x, b.z, M.tint(b.u.c), e.strong ? 0.5 : 0.25, 0.05, 1.2) }
-            if (e.strong && e.id % 3 === 0) env.word('БАМ!', b.x, b.z, INK, 420)
+            var dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1, far = d > 1.35, c = a.u && a.u.c
+            H.strike(a.a, now, dx / d, dz / d)
+            if (far) shots.push({ a: { x: a.x, z: a.z }, b: b, t: now, life: 300, colour: e.kind === 'heal' ? [0.1, 0.85, 0.4] : c ? M.tint(c) : [0.92, 0.94, 0.95], big: a.u ? H.size(a.u.v) : 1.2 })
+            if (e.kind === 'heal') { b.healed = now + 220; env.word('+', b.x, b.z, '#0f8a45', 500); petriSound.play('heal', e.id); return }
+            H.suffer(b.a, now + (far ? 260 : 110), e.strong, dx / d, dz / d)
+            if (b.u) {
+                env.burst(b.x, b.z, M.tint(b.u.c), e.strong ? 6 : 2, 1.2)
+                env.stain(b.x, b.z, M.tint(b.u.c), e.strong ? 0.5 : 0.22, 0.035, 1.2)
+                if (e.strong && e.id % 3 === 0) { env.word(pick(SHOUT[c] || SHOUT[2], e.id >> 2), b.x, b.z, INK, 520); env.toss('star', b.x, b.z, 3) }
+                if (!far && a.u && e.id % 9 === 0 && b.u.v >= 8) env.toss('tooth', b.x, b.z, 1)
+                // Two who cling to each other for long disappear in a cloud of spores with fists sticking out.
+                if (!far && a.u) { a.duel = (a.foe === e.b ? a.duel || 0 : 0) + 1; a.foe = e.b; if (a.duel % 4 === 3 && clouds.length < 3 && !reduced) clouds.push({ a: a, b: b, t: now, life: 1050, seed: e.id }) }
+            } else env.toss('star', b.x, b.z + 0.6, 1)
             petriSound.play(far ? 'spit' : c === 1 ? 'belly' : 'ram', e.id)
         }
         if (e.kind === 'boom') {
             p = env.at(e.x, e.z)
             waves.push({ x: p.x, z: p.z, t: now })
-            env.burst(p.x, p.z, [1, 0.48, 0.07], 26, 3.4)
-            env.stain(p.x, p.z, [1, 0.5, 0.1], 1, 0.16, 4)
+            env.burst(p.x, p.z, [1, 0.48, 0.07], 30, 4)
+            env.stain(p.x, p.z, [1, 0.5, 0.1], 1, 0.10, 4)
             env.jolt()
             env.word('БАБАХ!', p.x, p.z, '#c94a00', 900, true)
             petriSound.play('belly', e.id); petriSound.play('fly', e.id)
         }
         if (e.kind === 'fall') {
             p = units[e.unit] || env.at(e.x, e.z)
-            thrown.push({ x: p.x, z: p.z, t: now, u: { o: e.o, v: e.v, c: e.c }, dir: e.id % 2 ? 1 : -1 })
-            env.burst(p.x, p.z, M.tint(e.c), 12, 2)
-            env.stain(p.x, p.z, M.tint(e.c), 0.95, 0.1, 2.4)
+            // The beaten one leaves the dish in one of three ways: spinning aside, like a balloon, or right into the glass before our eyes.
+            var way = e.tired ? 'balloon' : e.id % 5 === 0 && !splats.length && e.v >= 8 && !reduced ? 'splat' : e.id % 3 === 0 ? 'balloon' : 'spin'
+            ;(way === 'splat' ? splats : thrown).push({ x: p.x, z: p.z, y: p.y || 0, t: now, u: { o: e.o, v: e.v, c: e.c }, dir: e.id % 2 ? 1 : -1, way: way, seed: e.id })
+            env.burst(p.x, p.z, M.tint(e.c), 14, 2.4)
+            env.stain(p.x, p.z, M.tint(e.c), 0.9, 0.07, 2.4)
+            g.units.forEach(function(u) { var s = units[u.id]; if (s && u.o !== e.o && Math.hypot(s.x - p.x, s.z - p.z) < 1.9) s.a.cheer = now + 200 })
             petriSound.play('fly', e.id)
         }
         if (e.kind === 'charm') {
             p = env.at(e.x, e.z)
             env.burst(p.x, p.z, [0.63, 0.24, 0.94], 14, 2)
+            waves.push({ x: p.x, z: p.z, t: now, colour: [0.63, 0.24, 0.94], small: true })
             env.word(e.o === env.viewer() ? 'ТЕПЕРЬ ТЫ НАШ!' : 'ПЕРЕМАНИЛИ!', p.x, p.z, '#7a1fc9', 1100, true)
             petriSound.play('giggle', e.id)
         }
         if (e.kind === 'take' || e.kind === 'bloom') {
-            t = g.tiles[e.tile]; p = env.at(t.x, t.z); b = tiles[e.tile] || (tiles[e.tile] = {})
-            if (e.kind === 'take') { b.pop = now; env.burst(p.x, p.z, M.tint(t.c), 7, 1.3); if (e.o === env.viewer()) petriSound.play('munch', e.id) }
+            t = g.tiles[e.tile]; p = env.at(t.x, t.z); b = tiles[e.tile] || (tiles[e.tile] = { size: 0 })
+            if (e.kind === 'take') { b.pop = now; if (e.fresh && e.o === env.viewer()) env.word('ЧИСТО!', p.x, p.z, '#0f8a45', 800); env.burst(p.x, p.z, M.tint(t.c), 7, 1.3); if (e.o === env.viewer()) petriSound.play('munch', e.id) }
             else { b.bloom = now; if (e.o >= 0) env.burst(p.x, p.z, M.tint(t.c), 9, 1.6) }
+        }
+        if (e.kind === 'mold') {
+            t = g.tiles[e.tile]; p = env.at(t.x, t.z)
+            env.burst(p.x, p.z, MOLD, 6, 1.1)
+            if (e.id % 3 === 0) petriSound.play('burp', e.id)
+        }
+        if (e.kind === 'kin') {
+            var x = 0, z = 0, n = 0, set = C.sets[e.key] || C.families[e.key]
+            g.units.forEach(function(u) { if (u.o === e.o && (C.sets[e.key] ? set.of.indexOf(u.c) >= 0 : String(u.c) === e.key)) { p = env.at(u.x, u.z); x += p.x; z += p.z; n++ } })
+            if (n && (C.sets[e.key] || e.o === env.viewer())) { env.word(set.name.toUpperCase() + '!', x / n, z / n, e.o === env.viewer() ? '#0b5fc4' : INK, 1500, !!C.sets[e.key]); petriSound.play('cheer', e.id) }
         }
         if (e.kind === 'crack') {
             t = g.tiles[e.tile]; p = env.at(t.x, t.z)
-            ;[1, 2, 4].forEach(function(c) { env.burst(p.x, p.z, M.tint(c), 9, 2.6) })
+            ;[1, 2, 4].forEach(function(c) { env.burst(p.x, p.z, M.tint(c), 9, 2.6); env.stain(p.x, p.z, M.tint(c), 0.9, 0.08, 3) })
             env.word(SURPRISE[e.name], p.x, p.z, e.o === env.viewer() ? INK : '#5b6270', 1700, true)
-            if (units[e.unit]) units[e.unit].patch = now
+            if (units[e.unit]) units[e.unit].a.cheer = now
             petriSound.play(e.o === env.viewer() ? 'cheer' : 'giggle', e.id)
         }
     }
@@ -73,93 +94,169 @@
     // ---------- state to sprites ----------
     function sync(g, now, dt) {
         var alive = {}, ease = 1 - Math.exp(-dt * 0.013)
+        clock = dt
+        truce = petriRules.phase(g).key !== 'fight'
         g.units.forEach(function(u) {
-            var p = env.at(u.x, u.z), s = units[u.id] || (units[u.id] = { x: p.x, z: p.z, born: now })
+            var p = env.at(u.x, u.z), s = units[u.id] || (units[u.id] = { x: p.x, z: p.z, born: now, a: H.actor() })
             alive[u.id] = true
             s.u = u
             if (s.from) {
-                var k = since(now, s.t, 430)
-                s.x = s.from.x + (p.x - s.from.x) * k; s.z = s.from.z + (p.z - s.from.z) * k
-                s.high = reduced ? 0 : Math.sin(k * Math.PI) * 2.6
-                s.small = s.from.k + (1 - s.from.k) * k
-                if (k === 1) { s.from = null; s.hit = now; env.burst(s.x, s.z, [0.8, 0.84, 0.86], 5, 1) }
+                var k = since(now, s.t, 620), f = 1 - Math.pow(1 - k, 1.6)
+                s.x = s.from.x + (p.x - s.from.x) * f; s.z = s.from.z + (p.z - s.from.z) * f
+                s.fly = { y: s.from.y * (1 - f) * (1 + (reduced ? 0 : Math.sin(k * Math.PI) * 0.35)), spin: reduced ? 0 : (1 - k) * 12.57, k: s.from.k + (1 - s.from.k) * f }
+                if (k === 1) { s.from = null; s.fly = null; H.suffer(s.a, now, false, 0, 1); env.burst(s.x, s.z, [0.85, 0.86, 0.86], 8, 1.4); env.stain(s.x, s.z, M.tint(u.c), 0.6, 0.05, 2) }
                 return
             }
             var dx = p.x - s.x, dz = p.z - s.z
             s.go = Math.hypot(dx, dz)
             s.x += dx * ease; s.z += dz * ease
-            if (s.go > 0.03) s.turn = (s.turn || 0) + (Math.max(-0.75, Math.min(0.75, dx * 6)) - (s.turn || 0)) * 0.12
+            // It looks where it goes or whom it fights, but always keeps the face half-way to us.
+            var foe = u.foe && units[u.foe], want = foe ? Math.atan2(foe.x - s.x, Math.max(0.35, foe.z - s.z + 1.1)) : s.go > 0.03 ? Math.atan2(dx, Math.max(0.02, dz + s.go * 1.1)) : 0
+            s.rot = u.stuck && s.go < 0.12
+            s.near = foe && foe.u && Math.hypot(foe.x - s.x, foe.z - s.z) < petriBattle.reach(u, foe.u) + 0.2
+            s.turn = (s.turn || 0) + (Math.max(-0.85, Math.min(0.85, want)) - (s.turn || 0)) * Math.min(1, dt * 0.009)
         })
         Object.keys(units).forEach(function(id) { if (!alive[id]) delete units[id] })
         g.bases.forEach(function(id, p) { var t = g.tiles[id], q = env.at(t.x, t.z); mothers[p].x = q.x; mothers[p].z = q.z })
         // Everybody leaves a trail of paint.
-        if (now > stain) { stain = now + 160; g.units.forEach(function(u) { var s = units[u.id]; if (s && !s.from && s.go > 0.03) env.stain(s.x, s.z, M.tint(u.c), 0.55, 0.034, 0) }) }
+        if (now > stain) { stain = now + 170; g.units.forEach(function(u) { var s = units[u.id]; if (s && !s.from && s.go > 0.03) env.stain(s.x, s.z, M.tint(u.c), 0.42, 0.020, 0) }) }
+    }
+    // Where the most interesting thing happens now, for the camera: my mushrooms, first of all the fighting ones.
+    function front(g) {
+        var x = 0, z = 0, w = 0
+        g.units.forEach(function(u) { var s = units[u.id], k = u.o === env.viewer() ? u.foe ? 3 : 1 : u.foe ? 1.5 : 0; if (s && !s.from && k) { x += s.x * k; z += s.z * k; w += k } })
+        return w ? { x: x / w, z: z / w } : null
     }
 
     // ---------- drawing ----------
-    // A fungal colony: woolly rim, folds, a dark old heart.
-    function colony(x, z, mask, scale, spread, seed, alpha) {
-        var c = M.rgb(C.kinds[mask].tint), pale = M.mix(c, [1, 1, 1], 0.62), dark = M.mix(c, [0.05, 0.03, 0.08], 0.42)
-        gl.draw(kit.disc, { pos: [x, 0.03, z], scale: scale, mode: 6, from: [pale, pale], to: [dark, c], spread: spread, seed: seed * 0.37 % 1, radius: 1, veins: 0, alpha: alpha })
-    }
+    // A free colony is young and faded; a taken one is ripe, with a milky or an inky margin of its owner.
+    var FREE = [0.90, 0.78, 0.55], SOOT = [0.13, 0.14, 0.20], DRY = [0.60, 0.56, 0.50]
+    function tone(mask) { var c = M.rgb(C.kinds[mask].tint); return { body: c, pale: mask === 4 ? [1, 0.96, 0.72] : M.mix(c, [1, 1, 1], 0.88), heart: M.mix(c, [0.03, 0.02, 0.06], mask === 4 ? 0.30 : 0.55) } }
+    var TONES = {}
     function drawTile(t, g, now) {
         if (t.kind === 'mother') return
-        var p = env.at(t.x, t.z), s = tiles[t.id] || {}, held = t.owner >= 0, side = t.owner === env.viewer() ? 0 : 1, pop = 1 - since(now, s.pop, 420), glow = 1 - since(now, s.bloom, 700)
-        gl.draw(kit.hex, { pos: [p.x, -0.01, p.z], stretch: [HEX * (0.97 + pop * 0.08), 0.05, HEX * (0.97 + pop * 0.08)], mode: 4, mul: held ? FILL[side] : [1, 1, 1], alpha: held ? side ? 0.84 : 0.72 : 0.16 })
-        gl.draw(held ? kit.hexBold : kit.hexRim, { pos: [p.x, 0.014, p.z], stretch: [HEX * (1 + pop * 0.12), 1, HEX * (1 + pop * 0.12)], mode: 4, mul: held ? side ? [0.1, 0.11, 0.14] : [0.16, 0.18, 0.2] : [0.66, 0.71, 0.73], alpha: held ? 0.95 : 0.7 })
-        var breath = reduced ? 0 : Math.sin(now / 700 + t.id * 1.7) * 0.02, middle = t.id === C.middle ? 1.18 : 1
-        colony(p.x, p.z, t.c, HEX * 1.02 * middle * (1 + glow * 0.35), (held ? 0.62 : 0.5) + breath + pop * 0.1, t.id + 3, held ? 1 : 0.8)
+        var p = env.at(t.x, t.z), s = tiles[t.id] || (tiles[t.id] = { size: 0 }), held = t.owner >= 0, c = TONES[t.c] || (TONES[t.c] = tone(t.c)), pop = 1 - since(now, s.pop, 460), glow = 1 - since(now, s.bloom, 800)
+        var want = (held ? 0.90 : 0.64) * (t.id === C.middle ? 1.16 : 1), breath = reduced ? 0 : Math.sin(now / 800 + t.id * 1.7) * 0.012
+        s.size += (want - s.size) * Math.min(1, clock * 0.0035)
+        // An eaten hex shrinks, dries up and turns grey.
+        s.eaten = (s.eaten || 0) + (1 - t.food / C.food.portions - (s.eaten || 0)) * Math.min(1, clock * 0.002)
+        s.mold = (s.mold || 0) + (t.mold - (s.mold || 0)) * Math.min(1, clock * 0.006)
+        s.ripe = (s.ripe || 0) + ((held ? 1 : 0) - (s.ripe || 0)) * Math.min(1, clock * 0.004)
+        s.soot = (s.soot || 0) + ((held && t.owner !== env.viewer() ? 1 : 0) - (s.soot || 0)) * Math.min(1, clock * 0.004)
+        var dull = (1 - s.ripe) * 0.52, heart = M.mix(M.mix(c.heart, FREE, dull), DRY, s.eaten * 0.8), body = M.mix(M.mix(M.mix(c.body, FREE, dull), DRY, s.eaten * 0.8), SOOT, s.soot * 0.16)
+        if (s.mold > 0.02) drawMold(t, p, s.mold, now)
+        var r = HEX * (1 - s.eaten * 0.34) * (1 - Math.min(1, s.mold * 1.6)) * (s.size + breath + Math.sin(pop * Math.PI) * 0.10 + Math.sin(glow * Math.PI) * 0.16)
+        s.r = Math.max(r, HEX * s.mold * 0.7)
+        if (r > 0.08) gl.colony({ kind: HABIT[t.c], pos: [p.x, 0.0, p.z], grow: [r, (t.c === 4 ? 0.52 : 0.40) * r * (1 + glow * 0.4), 0.17 * r, t.id * 2.4], heart: heart, body: body, pale: M.mix(c.pale, SOOT, s.soot * 0.9), alpha: 1, coat: 9, flash: glow * 0.35 })
+    }
+    // Mold: a hairy mat over the whole hex. Some of it is awake and looks around.
+    function drawMold(t, p, k, now) {
+        var r = HEX * (0.30 + 0.80 * k), wave = reduced ? 0 : Math.sin(now / 420 + t.id * 1.3) * 0.04, i
+        gl.colony({ kind: 3, pos: [p.x, 0.01, p.z], grow: [r, (0.50 + wave) * k + 0.05, 0.42 * k, t.id * 1.9], heart: [0.12, 0.16, 0.07], body: [0.38, 0.47, 0.25], pale: [0.80, 0.83, 0.70], alpha: 1, coat: 12, flash: 0 })
+        if (k < 0.6) return
+        if (!reduced && t.id % 2) for (i = 0; i < 2; i++) { var q = (now / 2600 + i * 0.5 + t.id * 0.37) % 1; gl.body(kit.puff, { pos: [p.x + Math.sin(t.id + i * 3 + q * 4) * 0.5, 0.4 + q * 1.5, p.z + Math.cos(t.id * 2 + i) * 0.4], scale: 0.07 * Math.sin(q * Math.PI), mul: MOLD, ghost: true }) }
+        if (t.id % 3) return
+        var wink = reduced ? 1 : Math.sin(now / 900 + t.id * 2) > 0.96 ? 0.12 : 1, look = reduced ? 0 : Math.sin(now / 1300 + t.id) * 0.05, open = Math.min(1, (k - 0.6) * 4)
+        ;[-1, 1].forEach(function(side) {
+            gl.body(kit.ball, { pos: [p.x + side * 0.20, 0.55 + wave, p.z + 0.30], scale: 0.17 * open, stretch: [1, wink, 1], mul: [1, 1, 0.94] })
+            gl.body(kit.ball, { pos: [p.x + side * 0.20 + look, 0.62 + wave, p.z + 0.42], scale: 0.085 * open, stretch: [1, wink, 1], mul: [0.03, 0.03, 0.03], ghost: true })
+        })
+    }
+    // Feet stand on top of a colony, not inside it.
+    function hill(x, z, g) {
+        var h = 0
+        g.tiles.forEach(function(t) { var s = tiles[t.id]; if (!s || !s.r) return; var p = env.at(t.x, t.z), d = Math.hypot(p.x - x, p.z - z) / s.r; if (d < 1) h = Math.max(h, 0.26 * s.r * Math.pow(1 - d * d, 0.6)) })
+        return h
     }
 
-    function drawUnit(s, now) {
-        var u = s.u, side = skin(u), frozen = u.frost > 0, moving = s.go > 0.03 && !frozen && !s.from, id = u.id
-        var hit = since(now, s.hit, 380), blow = since(now, s.lunge && s.lunge.t, 260), puff = since(now, s.puff, 260), born = since(now, s.born, 260), patch = since(now, s.patch, 500)
-        var hop = 0, roll = 0, sx = 1, sy = 1, x = s.x, z = s.z, scale = env.size(u.v) * 1.06 * (0.78 + 0.22 * Math.max(0, u.n) / u.v) * (s.from ? s.small : 1) * (s.born ? back(born) : 1)
-        if (!reduced && !frozen) {
-            if (moving) { var step = now / 92 * petriBattle.quick(u.v, 0.5) + id; hop = Math.abs(Math.sin(step)) * 0.2; roll = Math.sin(step) * 0.17 }
-            else { sy = 1 + Math.sin(now / 180 + id) * 0.04; sx = 2 - sy }
-            if (hit < 1) { var j = Math.pow(1 - hit, 2) * Math.cos(hit * 15) * 0.42; sy *= 1 - j; sx *= 1 + j * 0.6 }
-            if (blow < 1) { var b = Math.sin(blow * Math.PI); x += s.lunge.x * b * 0.5; z += s.lunge.z * b * 0.5; hop += b * 0.25; roll += (id % 2 ? 1 : -1) * b * 0.5 }
-            if (puff < 1) { var q = Math.sin(puff * Math.PI); sx *= 1 - q * 0.22; sy *= 1 + q * 0.28 }
-            if (patch < 1) hop += Math.sin(patch * Math.PI) * 0.4
-            if (u.c === 6 && s.foeNear) { sx *= 1 + Math.sin(now / 40) * 0.1; sy *= 1 + Math.sin(now / 40 + 1) * 0.1 }
+    function drawUnit(s, g, now) {
+        var u = s.u, side = skin(u), frozen = u.frost > 0, k = C.kinds[u.c], big = H.size(u.v) * (0.84 + 0.16 * Math.max(0, u.n) / u.v) * (s.born ? back(since(now, s.born, 280)) : 1), quick = petriBattle.quick(u.v, 0.5)
+        if (s.fly) {
+            H.draw({ side: side, c: u.c, v: u.v, x: s.x, y: s.fly.y, z: s.z, scale: big * s.fly.k, roll: s.fly.spin, lean: 0.35, mood: 'happy', left: [-0.46, 0.98, 0.1, 1], right: [0.46, 0.98, 0.1, 1], dangle: 0.06, fine: true, over: true })
+            return
         }
-        hop += s.high || 0
-        s.high = 0
-        // The plate under the feet tells whose it is.
-        gl.draw(kit.disc, { pos: [x + 0.05, 0.05, z + 0.08], scale: scale * 0.95, mode: 2, mul: [0.08, 0.1, 0.12], alpha: 0.4 * (1 - Math.min(0.7, hop * 0.25)) })
-        gl.draw(kit.plate, { pos: [x, 0.055, z + 0.06], scale: scale * 0.56, mode: 4, mul: side ? [0.13, 0.14, 0.18] : [1, 1, 1], alpha: 0.92 })
-        gl.draw(kit.plateRim, { pos: [x, 0.06, z + 0.06], scale: scale * 0.6, mode: 4, mul: side ? [1, 1, 1] : [0.13, 0.15, 0.17], alpha: 0.95 })
-        var mood = hit < 0.8 ? 'ouch' : patch < 1 ? 'happy' : u.n < u.v * 0.3 ? 'scared' : ''
-        gl.draw(env.figure(side, u.c, Math.max(8, u.v), mood), { pos: [x, 0.07 + hop, z], scale: scale, lean: 0.5, yaw: frozen ? 0 : s.turn || 0, roll: roll, stretch: [sx, sy, sx], flash: frozen ? 0.35 : hit < 0.3 ? 0.3 : 0 })
-        if (frozen) gl.draw(kit.ball, { pos: [x, scale * 0.55, z + 0.1], scale: scale * 0.72, stretch: [1, 1.15, 1], mode: 4, mul: [0.62, 0.85, 1], alpha: 0.42 })
+        // Scrubbing the mold is a fight too; in a truce rivals only tease each other.
+        if (s.rot && !frozen && !reduced && now > (s.scrub || 0)) { s.scrub = now + 430; H.strike(s.a, now, 0, 0.25); env.burst(s.x, s.z + 0.3, MOLD, 3, 1.5) }
+        if (truce && !s.rot && now > (s.tease || 0)) { if (s.tease && (u.id * 7 + Math.floor(now / 100)) % 3 === 0) s.a.cheer = now; s.tease = now + 2300 + u.id * 137 % 1900 }
+        var soon = s.near && u.cool > 0 ? Math.max(0, 1 - u.cool / 0.42) : 0
+        var p = H.pose(s.a, u, now, clock, { yaw: s.turn || 0, near: s.near || s.rot, soon: frozen ? 0 : soon, moving: s.go > 0.03 && !frozen ? 1 : 0, quick: quick, shoots: k.reach > 1, healed: s.healed ? 1 - since(now, s.healed, 500) : 0 }, reduced || frozen)
+        var y = s.y = (s.y || 0) + (hill(s.x, s.z, g) - (s.y || 0)) * 0.25, x = s.x + p.x, z = s.z + p.z
+        gl.mark(kit.disc, { pos: [x + 0.05, y + 0.02, z + 0.05], scale: big * (0.78 - Math.min(0.4, p.y * 0.3)), mul: [0.02, 0.02, 0.03], alpha: 0.55 * (1 - Math.min(0.7, p.y * 0.8)), soft: true })
+        var own = g.players[u.o], gifts = own.strains
+        // Gloves grow with every mutation, springs lift their owner, a family stands on a common glow.
+        if (gifts.fist && p.left && p.right) { p.left = p.left.slice(); p.right = p.right.slice(); p.left[3] *= 1 + 0.35 * Math.min(3, gifts.fist); p.right[3] *= 1 + 0.35 * Math.min(3, gifts.fist) }
+        if (gifts.spring) p.y += 0.20
+        if (own.kin.indexOf(String(u.c)) >= 0) gl.mark(kit.hoop, { pos: [x, y + 0.03, z], scale: big * (0.74 + (reduced ? 0 : Math.sin(now / 200) * 0.04)), mul: u.c === 7 ? [1, 1, 1] : M.tint(u.c), alpha: 0.9 })
+        H.draw(Object.assign(p, { side: side, c: u.c, v: u.v, x: x, y: y + p.y * big, z: z, scale: big, lean: 0.48 + p.lean, fine: big * env.scale() > 92, flash: frozen ? 0.25 : p.flash, mul: frozen ? [0.75, 0.9, 1] : undefined }))
+        if (gifts.spike || gifts.spring) petriBar.dress(gifts, p)
+        if (u.c === 6) gl.body(kit.glow, { pos: [x + 0.22 * big, y + p.y * big + 1.62 * big, z - 0.38 * big], scale: big * (0.09 + (Math.sin(now / 37 + u.id) + 1) * 0.045), mul: [1, 0.8, 0.3], ghost: true })
+        if (frozen) gl.glass(kit.ball, { pos: [x, y + big * 0.62, z], scale: big * 0.95, stretch: [1, 1.05, 1], mul: [0.6, 0.85, 1], frost: 0.6 })
+        // Dizzy stars around the head of somebody badly beaten.
+        if (!reduced && !frozen && u.n < u.v * 0.34) for (var i = 0; i < 3; i++) { var a = now / 260 + i * 2.09; gl.body(kit.star, { pos: [x + Math.cos(a) * 0.55 * big, y + 1.5 * big + Math.sin(now / 200 + i) * 0.05, z + Math.sin(a) * 0.40 * big - 0.35 * big], scale: 0.12 * big, roll: a, lean: 0.8, ghost: true }) }
+    }
+
+    // A comic scuffle: a rolling ball of spores with fists, caps and stars flying out of it.
+    function drawCloud(c, now) {
+        var k = (now - c.t) / c.life, x = (c.a.x + c.b.x) / 2, z = (c.a.z + c.b.z) / 2, s = Math.sin(Math.min(1, k * 4) * Math.PI / 2) * Math.min(1, (1 - k) * 5), i, a, r
+        for (i = 0; i < 9; i++) { a = i * 0.7 + now / 170 * (i % 2 ? 1 : -1); r = 0.30 + (i % 3) * 0.16; gl.body(kit.puff, { pos: [x + Math.cos(a) * r, 0.42 + (i % 4) * 0.17 + Math.sin(now / 90 + i) * 0.06, z + Math.sin(a) * r * 0.7 + 0.1], scale: s * (0.34 + (i % 3) * 0.07), mul: i % 3 ? [0.93, 0.91, 0.87] : [0.80, 0.78, 0.76], fur: 0.12 }) }
+        ;[c.a, c.b].forEach(function(f, n) {
+            if (!f.u) return
+            for (i = 0; i < 2; i++) {
+                var t = now / 130 + i * 1.7 + n * 2.6 + c.seed, out = Math.pow(Math.max(0, Math.sin(t * 1.3)), 0.6), side = Math.floor(t * 1.3 / 6.283) * 2.4 + i * 3 + n * 1.5
+                gl.body(env.fist(skin(f.u), f.u.c), { pos: [x + Math.cos(side) * (0.45 + out * 0.45), 0.65 + Math.sin(side * 1.3) * 0.35 + out * 0.15, z + 0.15 + Math.sin(side) * 0.35], scale: s * 1.25, roll: side })
+            }
+        })
+        for (i = 0; i < 3; i++) { a = now / 210 + i * 2.1; gl.body(kit.star, { pos: [x + Math.cos(a) * 0.85, 1.05 + Math.sin(a * 2) * 0.25, z + Math.sin(a) * 0.4], scale: 0.15 * s, roll: a * 2, lean: 0.7, ghost: true }) }
     }
 
     function drawThrown(now) {
-        thrown = thrown.filter(function(s) { return now < s.t + 850 })
+        thrown = thrown.filter(function(s) { return now < s.t + 1100 })
         thrown.forEach(function(s) {
-            var k = (now - s.t) / 850
-            gl.draw(env.figure(skin(s.u), s.u.c, Math.max(8, s.u.v), 'ouch'), { pos: [s.x + s.dir * k * 7.5, 0.2 + Math.sin(k * Math.PI) * 3.4, s.z + k * 1.2], scale: env.size(s.u.v) * (1 - k * 0.55), lean: 0.4, roll: reduced ? 0 : s.dir * k * 13 })
+            var k = (now - s.t) / 1100, spin = reduced ? 0 : s.dir * k * 16, x = s.x + s.dir * k * 9, y = s.y + Math.sin(Math.min(1, k * 1.2) * Math.PI) * 3.6, z = s.z + k * 1.6, scale = H.size(s.u.v) * (1 - k * 0.45)
+            // A balloon that lost its knot: zigzags, whistles and shrinks.
+            if (s.way === 'balloon') { x = s.x + s.dir * (k * 5 + Math.sin(k * 21) * 1.3); y = s.y + 0.4 + k * 4.4 + Math.sin(k * 27) * 0.5; spin = Math.sin(k * 24) * 1.5 + k * 9 * s.dir; scale *= 1 - k * 0.6 }
+            H.draw({ side: skin(s.u), c: s.u.c, v: s.u.v, x: x, y: y, z: z, scale: scale, roll: spin, lean: 0.3, mood: 'ouch', cap: k * 0.9, capRoll: -spin * 0.6, left: [-0.66, 0.78 + Math.sin(k * 40) * 0.2, 0, 1], right: [0.66, 0.78 - Math.sin(k * 40) * 0.2, 0, 1], dangle: 0.05, sx: s.way === 'balloon' ? 1 + Math.sin(k * 40) * 0.12 : 1 })
+        })
+    }
+    // Smack into the glass in front of our eyes, then a slow squeaky slide.
+    function drawSplats(now) {
+        splats = splats.filter(function(s) { return now < s.t + 1900 })
+        splats.forEach(function(s) {
+            var k = (now - s.t) / 1900, fly = Math.min(1, k / 0.22), slide = Math.max(0, (k - 0.34) / 0.66), spot = env.pane(s.dir), end = env.near(spot.x, spot.y + slide * slide * spot.fall, spot.size), hug = fly < 1 ? 0 : 1 - Math.pow(1 - Math.min(1, (k - 0.22) * 16), 2)
+            var f = fly * fly, x = s.x + (end.x - s.x) * f, y = s.y + (end.y - s.y) * f, z = s.z + (end.z - s.z) * f, scale = H.size(s.u.v) + (end.k - H.size(s.u.v)) * f
+            H.draw({ side: skin(s.u), c: s.u.c, v: s.u.v, x: x, y: y, z: z, scale: scale, roll: fly < 1 ? f * 12.57 : Math.sin(slide * 5) * 0.10, lean: 0.35 + (env.pitch() - 0.35) * f, mood: 'ouch', sx: 1 + hug * 0.24, sy: 1 - hug * 0.08 + slide * 0.10, cap: hug * 0.05 + slide * 0.12, left: [-0.62, 0.72 + slide * 0.2, 0.32, 1.25], right: [0.62, 0.80 + slide * 0.14, 0.32, 1.25], dangle: 0.05, fine: true, over: true })
+            if (fly === 1 && !s.hit) { s.hit = true; env.jolt(); petriSound.play('plop', s.seed) }
         })
     }
 
     function drawMother(p, g, now) {
-        var m = mothers[p], pl = g.players[p], side = p === env.viewer() ? 0 : 1, hit = since(now, m.hit, 380), puff = since(now, m.puff, 260), share = Math.max(0, pl.hp) / C.mother.hp
-        var calm = reduced ? 0 : Math.sin(now / 480 + p * 2) * 0.025, j = reduced || hit === 1 ? 0 : Math.pow(1 - hit, 2) * Math.cos(hit * 15) * 0.3, q = puff < 1 ? Math.sin(puff * Math.PI) * 0.2 : 0
-        var x = m.x + (share < 0.3 && !reduced ? Math.sin(now / 28) * 0.05 : 0), big = 1.12 + share * 0.24
-        gl.draw(kit.hex, { pos: [m.x, -0.01, m.z], stretch: [HEX * 0.97, 0.05, HEX * 0.97], mode: 4, mul: FILL[side], alpha: 0.94 })
-        gl.draw(kit.hexBold, { pos: [m.x, 0.014, m.z], stretch: [HEX, 1, HEX], mode: 4, mul: side ? [0.1, 0.11, 0.14] : [0.16, 0.18, 0.2], alpha: 0.95 })
-        gl.draw(kit.disc, { pos: [m.x + 0.08, 0.03, m.z + 0.1], scale: big * 1.05, mode: 2, mul: [0.06, 0.08, 0.1], alpha: 0.5 })
-        gl.draw(kit['mother' + side], { pos: [x, 0.03, m.z - 0.1], scale: big, lean: 0.5, stretch: [1 + j * 0.5 - calm - q * 0.5, 1 - j + calm + q, 1 + j * 0.5 - calm - q * 0.5], flash: hit < 0.3 ? 0.35 : 0 })
+        var m = mothers[p], pl = g.players[p], side = p === env.viewer() ? 0 : 1, share = Math.max(0, pl.hp) / C.mother.hp, big = 1.16 + share * 0.26
+        var q = H.pose(m.a, { v: 64, n: share * 64, c: 0, id: p }, now, clock, { yaw: 0, near: true, quick: 1 }, reduced), calm = reduced ? 0 : Math.sin(now / 480 + p * 2) * 0.02
+        m.y = 0.1
+        gl.colony({ kind: 3, pos: [m.x, 0, m.z], grow: [HEX * 1.18, 0.34, 0.20, p * 2], heart: side ? [0.10, 0.10, 0.17] : [0.95, 0.85, 0.70], body: side ? [0.16, 0.16, 0.24] : [1, 0.97, 0.90], pale: side ? [0.34, 0.35, 0.46] : [1, 1, 1], alpha: 1, coat: 10 })
+        gl.mark(kit.disc, { pos: [m.x + 0.1, 0.12, m.z + 0.1], scale: big * 1.35, mul: [0.02, 0.02, 0.03], alpha: 0.6, soft: true })
+        gl.body(kit['mother' + side], { pos: [m.x + (share < 0.3 && !reduced ? Math.sin(now / 28) * 0.05 : 0), m.y + Math.min(0.1, q.y * 0.2), m.z - 0.15], scale: big, lean: 0.52, roll: Math.max(-0.2, Math.min(0.2, q.roll)) * 0.35, stretch: [1 + (q.sx - 1) * 0.6 - calm, 1 + (q.sy - 1) * 0.6 + calm, 1 + (q.sx - 1) * 0.6 - calm], flash: q.flash, fur: 0.05 })
+    }
+
+    // The bell jars fly off when the first round is over.
+    function drawBells(g, now) {
+        var on = petriRules.covered(g)
+        mothers.forEach(function(m) {
+            if (on) m.bell = now
+            var k = m.bell ? (now - m.bell) / 1100 : 1
+            if (k >= 1 || reduced && !on) return
+            gl.glass(kit.bell, { pos: [m.x, 0.05 + k * k * 15, m.z], scale: 1, roll: k * 0.5, mul: [0.90, 0.96, 0.98] })
+        })
     }
 
     function drawVials(g, now) {
         g.vials.forEach(function(v) {
-            var t = g.tiles[v.tile], p = env.at(t.x, t.z), s = vials[v.id] || (vials[v.id] = { born: now }), k = since(now, s.born, 620), y = reduced ? 0 : k < 0.6 ? 7 * (1 - Math.pow(k / 0.6, 2)) : Math.abs(Math.sin((k - 0.6) / 0.4 * Math.PI * 2)) * 0.4 * (1 - k)
-            var hue = [M.tint(1), M.tint(5), M.tint(4), M.tint(6), M.tint(2), M.tint(3)], n = now / 260 % 6, a = hue[Math.floor(n)], c = M.mix(a, hue[(Math.floor(n) + 1) % 6], n % 1), sway = reduced ? 0 : Math.sin(now / 210) * 0.12
-            gl.draw(kit.disc, { pos: [p.x, 0.06, p.z], scale: 0.9 + Math.sin(now / 200) * 0.1, mode: 2, mul: c, alpha: 0.75 })
-            gl.draw(kit.liquid, { pos: [p.x, y + 0.1, p.z], scale: 1.05, stretch: [1, 0.72, 1], lean: 0.35, roll: sway, mul: c })
-            gl.draw(kit.glass, { pos: [p.x, y + 0.08, p.z], scale: 1.12, lean: 0.35, roll: sway, mode: 3, mul: [0.75, 0.85, 0.9], alpha: 0.9 })
+            var t = g.tiles[v.tile], p = env.at(t.x, t.z), s = vials[v.id] || (vials[v.id] = { born: now }), k = since(now, s.born, 700), y = 0.34 + (reduced ? 0 : k < 0.6 ? 9 * (1 - Math.pow(k / 0.6, 2)) : Math.abs(Math.sin((k - 0.6) / 0.4 * Math.PI * 2)) * 0.5 * (1 - k))
+            var hue = [M.tint(1), M.tint(5), M.tint(4), M.tint(6), M.tint(2), M.tint(3)], n = now / 420 % 6, c = M.mix(hue[Math.floor(n)], hue[(Math.floor(n) + 1) % 6], n % 1), sway = reduced ? 0 : Math.sin(now / 210) * 0.10
+            gl.mark(kit.disc, { pos: [p.x, 0.36, p.z], scale: 1.25 + Math.sin(now / 200) * 0.1, mul: c, alpha: 0.65, soft: true })
+            gl.body(kit.liquid, { pos: [p.x, y, p.z], scale: 1.15, stretch: [1, 0.75, 1], roll: sway, lean: 0.1, mul: c })
+            for (var i = 0; i < 3; i++) { var b = (now / 900 + i * 0.33) % 1; gl.body(kit.ball, { pos: [p.x + Math.sin(i * 2.6 + now / 300) * 0.2, y + 0.9 + b * 0.9, p.z], scale: 0.09 * Math.sin(b * Math.PI), mul: M.mix(c, [1, 1, 1], 0.4), ghost: true }) }
+            gl.glass(kit.beaker, { pos: [p.x, y, p.z], scale: 1.15, roll: sway, lean: 0.1, mul: [0.85, 0.94, 0.97] })
         })
         Object.keys(vials).forEach(function(id) { if (!g.vials.some(function(v) { return String(v.id) === id })) delete vials[id] })
     }
@@ -167,28 +264,33 @@
     function draw(g, now) {
         g.tiles.forEach(function(t) { drawTile(t, g, now) })
         drawMother(0, g, now); drawMother(1, g, now)
-        drawVials(g, now)
-        Object.keys(units).forEach(function(id) { if (units[id].u) drawUnit(units[id], now) })
+        drawVials(g, now); drawBells(g, now)
+        Object.keys(units).forEach(function(id) { if (units[id].u && !units[id].from) drawUnit(units[id], g, now) })
+        clouds = clouds.filter(function(c) { return now < c.t + c.life && Math.hypot(c.a.x - c.b.x, c.a.z - c.b.z) < 2 })
+        clouds.forEach(function(c) { drawCloud(c, now) })
         shots = shots.filter(function(s) { return now < s.t + s.life })
-        shots.forEach(function(s) { var k = (now - s.t) / s.life; gl.draw(kit.ball, { pos: [s.a.x + (s.b.x - s.a.x) * k, 0.65 + Math.sin(k * Math.PI) * 0.7, s.a.z + (s.b.z - s.a.z) * k], scale: 0.17, mul: s.colour }) })
-        waves = waves.filter(function(w) { return now < w.t + 480 })
-        waves.forEach(function(w) { var k = (now - w.t) / 480; gl.draw(kit.plateRim, { pos: [w.x, 0.12, w.z], scale: 0.4 + k * C.boom.radius * 1.15, mode: 4, mul: [1, 0.55, 0.1], alpha: 1 - k }) })
+        shots.forEach(function(s) { var k = (now - s.t) / s.life, x = s.a.x + (s.b.x - s.a.x) * k, y = 0.75 + Math.sin(k * Math.PI) * 0.9, z = s.a.z + (s.b.z - s.a.z) * k; for (var i = 0; i < 3; i++) gl.body(kit.drop, { pos: [x - (s.b.x - s.a.x) * i * 0.07, y - i * 0.05, z - (s.b.z - s.a.z) * i * 0.07], scale: (0.21 - i * 0.055) * s.big, stretch: [1 + Math.sin(now / 30) * 0.15, 1 - Math.sin(now / 30) * 0.15, 1], mul: s.colour }) })
+        waves = waves.filter(function(w) { return now < w.t + 520 })
+        waves.forEach(function(w) { var k = (now - w.t) / 520; gl.mark(kit.hoop, { pos: [w.x, 0.30, w.z], scale: 0.4 + (1 - Math.pow(1 - k, 2)) * C.boom.radius * (w.small ? 0.7 : 1.3), mul: w.colour || [1, 0.62, 0.15], alpha: 1 - k }) })
         drawThrown(now)
+    }
+    // Things between the dish and our eyes: newcomers in the air and those who hit the glass.
+    function drawAir(g, now) {
+        Object.keys(units).forEach(function(id) { if (units[id].u && units[id].from && units[id].fly) drawUnit(units[id], g, now) })
+        drawSplats(now)
     }
 
     // ---------- numbers ----------
-    function labels(g, pill, now) {
-        var unit = gl.unit(), px = Math.max(11.5, 0.36 * unit)
-        g.bases.forEach(function(id, p) {
-            var at = gl.project([mothers[p].x, 0, mothers[p].z + 0.95]), side = p === env.viewer() ? 0 : 1
-            pill('♥ ' + Math.max(0, Math.ceil(g.players[p].hp)), at.x, at.y, px * 1.2, PLATE[side], TEXT[side], side ? '#ffffff' : INK)
-        })
+    var PLATE = [0.97, 0.16], TEXT = [0.10, 1]
+    function plates(g, now) {
         Object.keys(units).map(function(id) { return units[id] }).filter(function(s) { return s.u && !s.from }).sort(function(a, b) { return a.z - b.z }).forEach(function(s) {
-            var at = gl.project([s.x, 0, s.z + 0.42]), side = skin(s.u)
-            pill(String(Math.max(1, Math.ceil(s.u.n))), at.x, at.y, px * (s.u.v >= 100 ? 0.92 : 1), PLATE[side], TEXT[side], side ? '#ffffff' : INK)
+            var side = skin(s.u), big = H.size(s.u.v)
+            // Mine carry the number at their feet, the rival's above the cap, so in a scuffle nobody's face is covered.
+            gl.plate(Math.max(1, Math.ceil(s.u.n)), s.x, (s.y || 0) + (side ? 1.42 * big + s.a.cap * 0.5 : 0.14), s.z + (side ? -0.55 : 0.62) * big, 0.40 + big * 0.08, 11.5, PLATE[side], TEXT[side])
         })
-        g.vials.forEach(function(v) { var t = g.tiles[v.tile], p = env.at(t.x, t.z), at = gl.project([p.x, 0.55, p.z]); pill('?', at.x, at.y - (reduced ? 0 : Math.abs(Math.sin(now / 240)) * 5), px * 1.15, '#ffffff', INK, INK) })
+        g.bases.forEach(function(id, p) { var side = p === env.viewer() ? 0 : 1; gl.plate('♥' + Math.max(0, Math.ceil(g.players[p].hp)), mothers[p].x, 0.35, mothers[p].z + 1.25, 0.66, 15, PLATE[side], TEXT[side]) })
+        g.vials.forEach(function(v) { var t = g.tiles[v.tile], p = env.at(t.x, t.z); gl.plate('?', p.x, 1.0, p.z + 0.62, 0.56 + (reduced ? 0 : Math.sin(now / 180) * 0.04), 14, 0.97, 0.10) })
     }
 
-    window.petriField = { init: init, reset: reset, launch: launch, play: play, sync: sync, draw: draw, labels: labels }
+    window.petriField = { init: init, reset: reset, launch: launch, play: play, sync: sync, draw: draw, drawAir: drawAir, plates: plates, front: front }
 })()

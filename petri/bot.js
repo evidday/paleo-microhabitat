@@ -47,11 +47,16 @@
         var want = style.heat !== undefined ? style.heat : R.heatOf(hash(spell + g.mood, p + 3) < wits ? answer(g, p) : C.primaries[Math.floor(hash(Math.floor(g.time / 27) + g.mood, p + 9) * 3)])
         if (Math.abs(want - pl.heat) > 0.12) return { type: 'P_HEAT', o: p, heat: want }
 
+        // No drops, no pushes; pushes that fuse nothing wait for better times.
+        if (pl.food < 1) move = null
         if (move && move.fuse && !style.lazy) return { type: 'P_SLIDE', o: p, dir: move.dir }
+        // Barter whatever is cheap to give away.
+        var deal = style.poor ? null : g.market.find(function(m) { var cells = m && petriBreed.pay(pl.cells, m.price); return cells && cells.reduce(function(s, i) { return s + pl.cells[i].v }, 0) <= (m.strain ? 22 : m.give.v * 0.9) })
+        if (deal && hash(Math.floor(g.time) + g.mood, p + 40) < 0.25 + wits * 0.6) return { type: 'P_BUY', o: p, id: deal.id }
         // Enough grown: attack. Sometimes it swarms, sometimes it saves up for giants.
         var big = style.big || C.appetite[Math.floor(hash(Math.floor(g.time / 30) + g.mood, p + 21) * C.appetite.length)]
         if (top && (top.v >= big || list.length >= L.full)) return send(top)
-        if (move && list.length > 4 && !style.lazy) return { type: 'P_SLIDE', o: p, dir: move.dir }
+        if (move && list.length > 4 && pl.food > C.food.max * 0.4 && !style.lazy) return { type: 'P_SLIDE', o: p, dir: move.dir }
         return null
     }
 
