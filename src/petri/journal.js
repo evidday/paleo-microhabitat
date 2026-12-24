@@ -15,6 +15,8 @@
         // Names stand at the ends of the lines and never sit on each other.
         var ends = [y(log[last][0]), y(log[last][1])], gap = Math.abs(ends[0] - ends[1])
         if (gap < 22) { var up = ends[0] <= ends[1] ? 0 : 1; ends[up] -= (22 - gap) / 2; ends[1 - up] += (22 - gap) / 2 }
+        var low = Math.max(0, Math.max(ends[0], ends[1]) - (H - 10))
+        ends = ends.map(function(e) { return e - low })
         ;[1, 0].forEach(function(p) {
             var line = ' points="' + log.map(function(r, i) { return x(i) + ',' + y(r[p]) }).join(' ') + '"/>', start = '<polyline fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="'
             out += start + LINE[p][0] + '" stroke-width="' + LINE[p][1] + '"' + line

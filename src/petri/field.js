@@ -2,14 +2,14 @@
 ;(function() {
     'use strict'
     var C = petriConfig, M = petriModels, H = petriHero, INK = '#20262a', HEX = C.hex
-    var gl, kit, env, reduced, units = {}, thrown = [], shots = [], waves = [], clouds = [], splats = [], tiles = {}, vials = {}, mothers = [{}, {}], stain = 0, clock = 0
+    var gl, kit, env, reduced, units = {}, thrown = [], shots = [], waves = [], clouds = [], splats = [], flasks = [], tiles = {}, vials = {}, mothers = [{}, {}], stain = 0, clock = 0
     var SURPRISE = { rain: 'ГРИБНОЙ ДОЖДЬ!', double: 'МЕЛКИЕ УДВОИЛИСЬ!', giant: 'ГИГАНТ!', clone: 'КЛОН!', frost: 'ЗАМОРОЗКА!', rainbow: 'РАДУГА!' }
     var SHOUT = { 1: ['ПУЗОМ!', 'БУМ-ПС!'], 2: ['БАМ!', 'ХУК!', 'БДЫЩ!'], 4: ['ТЬФУ!', 'ПЛЮХ!'], 3: ['ФОКУС!'], 7: ['ТАНЦУЙ!'], 5: ['ШЛЁП!'] }
     var HABIT = { 1: 0, 2: 1, 4: 2 }   // which relief a colony of this colour has
 
     var MOLD = [0.42, 0.50, 0.28], truce = false
     function init(e) { env = e; gl = e.gl; kit = e.kit; reduced = e.reduced }
-    function reset() { units = {}; thrown = []; shots = []; waves = []; clouds = []; splats = []; tiles = {}; vials = {}; mothers = [fresh(), fresh()] }
+    function reset() { units = {}; thrown = []; shots = []; waves = []; clouds = []; splats = []; flasks = []; tiles = {}; vials = {}; mothers = [fresh(), fresh()] }
     function fresh() { return { a: H.actor() } }
     function back(k) { k = Math.max(0, Math.min(1, k)); var c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2) }
     function since(now, t, life) { return t === undefined || now < t ? 1 : Math.min(1, (now - t) / life) }
@@ -53,7 +53,7 @@
         if (e.kind === 'fall') {
             p = units[e.unit] || env.at(e.x, e.z)
             // The beaten one leaves the dish in one of three ways: spinning aside, like a balloon, or right into the glass before our eyes.
-            var way = e.tired ? 'balloon' : e.id % 5 === 0 && !splats.length && e.v >= 8 && !reduced ? 'splat' : e.id % 3 === 0 ? 'balloon' : 'spin'
+            var way = e.id % 5 === 0 && !splats.length && e.v >= 8 && !reduced ? 'splat' : e.id % 3 === 0 ? 'balloon' : 'spin'
             ;(way === 'splat' ? splats : thrown).push({ x: p.x, z: p.z, y: p.y || 0, t: now, u: { o: e.o, v: e.v, c: e.c }, dir: e.id % 2 ? 1 : -1, way: way, seed: e.id })
             env.burst(p.x, p.z, M.tint(e.c), 14, 2.4)
             env.stain(p.x, p.z, M.tint(e.c), 0.9, 0.07, 2.4)
@@ -77,10 +77,20 @@
             env.burst(p.x, p.z, MOLD, 6, 1.1)
             if (e.id % 3 === 0) petriSound.play('burp', e.id)
         }
-        if (e.kind === 'kin') {
-            var x = 0, z = 0, n = 0, set = C.sets[e.key] || C.families[e.key]
-            g.units.forEach(function(u) { if (u.o === e.o && (C.sets[e.key] ? set.of.indexOf(u.c) >= 0 : String(u.c) === e.key)) { p = env.at(u.x, u.z); x += p.x; z += p.z; n++ } })
-            if (n && (C.sets[e.key] || e.o === env.viewer())) { env.word(set.name.toUpperCase() + '!', x / n, z / n, e.o === env.viewer() ? '#0b5fc4' : INK, 1500, !!C.sets[e.key]); petriSound.play('cheer', e.id) }
+        if (e.kind === 'harvest') g.tiles.forEach(function(t) { if (t.c === e.c && t.owner >= 0) (tiles[t.id] || (tiles[t.id] = { size: 0 })).bloom = now })
+        if (e.kind === 'rout') env.word(e.o < 0 ? 'ВСЕ СВАЛИЛИСЬ!' : e.o === env.viewer() ? 'ПОЛЕ НАШЕ!' : 'ПОЛЕ ИХ!', 0, 0, e.o === env.viewer() ? '#0b5fc4' : INK, 1500, true)
+        if (e.kind === 'leap') {
+            var target = mothers[1 - e.o], n = 0
+            g.units.forEach(function(u) { var s = units[u.id]; if (s) { s.from = null; s.leap = { t: now + n * 90, x: s.x, z: s.z, dx: (n % 5 - 2) * 0.5 }; n++ } })
+            env.word('−' + e.harm + ' ♥', target.x, target.z + (e.o === env.viewer() ? 1.6 : -1.6), '#c7240f', 2200, true)
+        }
+        // A flask of ice flies from the thrower's side and bursts.
+        if (e.kind === 'throw') { p = env.at(e.x, e.z); flasks.push({ x: p.x, z: p.z, from: e.o === env.viewer() ? 11 : -11, t: now }); petriSound.play('fly', e.id) }
+        if (e.kind === 'splash') {
+            p = env.at(e.x, e.z)
+            waves.push({ x: p.x, z: p.z, t: now, colour: [0.45, 0.80, 1] })
+            env.burst(p.x, p.z, [0.62, 0.88, 1], 26, 3); env.stain(p.x, p.z, [0.5, 0.8, 1], 0.9, 0.12, 2); env.word('БР-Р-Р!', p.x, p.z, '#0b5fc4', 1000, true)
+            petriSound.play('plop', e.id)
         }
         if (e.kind === 'crack') {
             t = g.tiles[e.tile]; p = env.at(t.x, t.z)
@@ -95,11 +105,20 @@
     function sync(g, now, dt) {
         var alive = {}, ease = 1 - Math.exp(-dt * 0.013)
         clock = dt
-        truce = petriRules.phase(g).key !== 'fight'
+        truce = g.stage !== 'fight'
         g.units.forEach(function(u) {
             var p = env.at(u.x, u.z), s = units[u.id] || (units[u.id] = { x: p.x, z: p.z, born: now, a: H.actor() })
             alive[u.id] = true
             s.u = u
+            // The leap on the rival's mother after a won fight.
+            if (s.leap) {
+                var m = mothers[1 - u.o], h = since(now, s.leap.t, 620)
+                if (now < s.leap.t) return
+                s.x = s.leap.x + (m.x + s.leap.dx - s.leap.x) * h; s.z = s.leap.z + (m.z + 0.7 - s.leap.z) * h
+                s.fly = { y: Math.sin(h * Math.PI) * 4.2 + h * 0.9, spin: reduced ? 0 : h * 12.57, k: 1 }
+                if (h === 1) { s.leap = null; s.fly = null; H.suffer(m.a, now, true, u.o ? 1 : -1, 0); env.burst(s.x, s.z, M.tint(u.c), 8, 2); env.toss('star', m.x, m.z + 0.5, 2); petriSound.play('belly', u.id) }
+                return
+            }
             if (s.from) {
                 var k = since(now, s.t, 620), f = 1 - Math.pow(1 - k, 1.6)
                 s.x = s.from.x + (p.x - s.from.x) * f; s.z = s.from.z + (p.z - s.from.z) * f
@@ -183,10 +202,11 @@
         var y = s.y = (s.y || 0) + (hill(s.x, s.z, g) - (s.y || 0)) * 0.25, x = s.x + p.x, z = s.z + p.z
         gl.mark(kit.disc, { pos: [x + 0.05, y + 0.02, z + 0.05], scale: big * (0.78 - Math.min(0.4, p.y * 0.3)), mul: [0.02, 0.02, 0.03], alpha: 0.55 * (1 - Math.min(0.7, p.y * 0.8)), soft: true })
         var own = g.players[u.o], gifts = own.strains
-        // Gloves grow with every mutation, springs lift their owner, a family stands on a common glow.
+        // Gloves grow with every mutation, springs lift their owner.
         if (gifts.fist && p.left && p.right) { p.left = p.left.slice(); p.right = p.right.slice(); p.left[3] *= 1 + 0.35 * Math.min(3, gifts.fist); p.right[3] *= 1 + 0.35 * Math.min(3, gifts.fist) }
         if (gifts.spring) p.y += 0.20
-        if (own.kin.indexOf(String(u.c)) >= 0) gl.mark(kit.hoop, { pos: [x, y + 0.03, z], scale: big * (0.74 + (reduced ? 0 : Math.sin(now / 200) * 0.04)), mul: u.c === 7 ? [1, 1, 1] : M.tint(u.c), alpha: 0.9 })
+        // Those whose class has climbed high stand on a glow of its colour.
+        if (petriBreed.bits(u.c).some(function(c) { return petriBreed.level(own.kin, c) > 1 })) gl.mark(kit.hoop, { pos: [x, y + 0.03, z], scale: big * (0.74 + (reduced ? 0 : Math.sin(now / 200) * 0.04)), mul: u.c === 7 ? [1, 1, 1] : M.tint(u.c), alpha: 0.9 })
         H.draw(Object.assign(p, { side: side, c: u.c, v: u.v, x: x, y: y + p.y * big, z: z, scale: big, lean: 0.48 + p.lean, fine: big * env.scale() > 92, flash: frozen ? 0.25 : p.flash, mul: frozen ? [0.75, 0.9, 1] : undefined }))
         if (gifts.spike || gifts.spring) petriBar.dress(gifts, p)
         if (u.c === 6) gl.body(kit.glow, { pos: [x + 0.22 * big, y + p.y * big + 1.62 * big, z - 0.38 * big], scale: big * (0.09 + (Math.sin(now / 37 + u.id) + 1) * 0.045), mul: [1, 0.8, 0.3], ghost: true })
@@ -230,7 +250,7 @@
     }
 
     function drawMother(p, g, now) {
-        var m = mothers[p], pl = g.players[p], side = p === env.viewer() ? 0 : 1, share = Math.max(0, pl.hp) / C.mother.hp, big = 1.16 + share * 0.26
+        var m = mothers[p], pl = g.players[p], side = p === env.viewer() ? 0 : 1, share = Math.max(0, pl.hp) / C.mother, big = 1.16 + share * 0.26
         var q = H.pose(m.a, { v: 64, n: share * 64, c: 0, id: p }, now, clock, { yaw: 0, near: true, quick: 1 }, reduced), calm = reduced ? 0 : Math.sin(now / 480 + p * 2) * 0.02
         m.y = 0.1
         gl.colony({ kind: 3, pos: [m.x, 0, m.z], grow: [HEX * 1.18, 0.34, 0.20, p * 2], heart: side ? [0.10, 0.10, 0.17] : [0.95, 0.85, 0.70], body: side ? [0.16, 0.16, 0.24] : [1, 0.97, 0.90], pale: side ? [0.34, 0.35, 0.46] : [1, 1, 1], alpha: 1, coat: 10 })
@@ -238,14 +258,11 @@
         gl.body(kit['mother' + side], { pos: [m.x + (share < 0.3 && !reduced ? Math.sin(now / 28) * 0.05 : 0), m.y + Math.min(0.1, q.y * 0.2), m.z - 0.15], scale: big, lean: 0.52, roll: Math.max(-0.2, Math.min(0.2, q.roll)) * 0.35, stretch: [1 + (q.sx - 1) * 0.6 - calm, 1 + (q.sy - 1) * 0.6 + calm, 1 + (q.sx - 1) * 0.6 - calm], flash: q.flash, fur: 0.05 })
     }
 
-    // The bell jars fly off when the first round is over.
-    function drawBells(g, now) {
-        var on = petriRules.covered(g)
-        mothers.forEach(function(m) {
-            if (on) m.bell = now
-            var k = m.bell ? (now - m.bell) / 1100 : 1
-            if (k >= 1 || reduced && !on) return
-            gl.glass(kit.bell, { pos: [m.x, 0.05 + k * k * 15, m.z], scale: 1, roll: k * 0.5, mul: [0.90, 0.96, 0.98] })
+    function drawFlasks(now) {
+        flasks = flasks.filter(function(f) { return now < f.t + C.ice.fly * 1000 })
+        flasks.forEach(function(f) {
+            var k = (now - f.t) / C.ice.fly / 1000, o = { pos: [f.x * k, 0.4 + Math.sin(k * Math.PI) * 4, f.from + (f.z - f.from) * k], scale: 1.3, roll: k * 9, lean: 0.4 }
+            gl.body(kit.liquid, Object.assign({ stretch: [1, 0.8, 1], mul: [0.45, 0.80, 1] }, o)); gl.glass(kit.beaker, Object.assign({ mul: [0.85, 0.94, 0.97] }, o))
         })
     }
 
@@ -264,7 +281,7 @@
     function draw(g, now) {
         g.tiles.forEach(function(t) { drawTile(t, g, now) })
         drawMother(0, g, now); drawMother(1, g, now)
-        drawVials(g, now); drawBells(g, now)
+        drawVials(g, now); drawFlasks(now)
         Object.keys(units).forEach(function(id) { if (units[id].u && !units[id].from) drawUnit(units[id], g, now) })
         clouds = clouds.filter(function(c) { return now < c.t + c.life && Math.hypot(c.a.x - c.b.x, c.a.z - c.b.z) < 2 })
         clouds.forEach(function(c) { drawCloud(c, now) })
@@ -292,5 +309,11 @@
         g.vials.forEach(function(v) { var t = g.tiles[v.tile], p = env.at(t.x, t.z); gl.plate('?', p.x, 1.0, p.z + 0.62, 0.56 + (reduced ? 0 : Math.sin(now / 180) * 0.04), 14, 0.97, 0.10) })
     }
 
-    window.petriField = { init: init, reset: reset, launch: launch, play: play, sync: sync, draw: draw, drawAir: drawAir, plates: plates, front: front }
+    // Where a fighter that belongs to this mushroom of the dish is now; the fallen ones crawl out from under their mother.
+    function where(home, p) {
+        var id = Object.keys(units).find(function(k) { return units[k].u && units[k].u.home === home })
+        return id ? { x: units[id].x, z: units[id].z } : { x: mothers[p].x || 0, z: mothers[p].z || 0 }
+    }
+
+    window.petriField = { init: init, where: where, reset: reset, launch: launch, play: play, sync: sync, draw: draw, drawAir: drawAir, plates: plates, front: front }
 })()

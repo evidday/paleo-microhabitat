@@ -1,8 +1,8 @@
-// The table and the thermostat. Pure queries, no state writes.
+// The table, the thermostat and whose turn it is. Pure queries, no state writes.
 // Coordinates belong to the first player: the own side has positive z.
 ;(function() {
     'use strict'
-    var C = petriConfig, W = Math.sqrt(3) * C.hex
+    var C = petriConfig, D = petriDish, W = Math.sqrt(3) * C.hex
 
     // Hexes are listed so that hex i and the same one from the end are mirror images.
     var CELLS = (function() {
@@ -22,49 +22,37 @@
         g.tiles.forEach(function(t) { var d = (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z); if (d < bd) { bd = d; best = t } })
         return best
     }
-    // Where a mushroom from a dish column enters the table: every column has its own hex in front of the mother.
-    function gate(p, column) { var x = (column - (C.dishSize - 1) / 2) * W, z = 5.4 * C.hex; return p ? { x: -x, z: -z } : { x: x, z: z } }
+    // Where a mushroom from a cell of the dish stands when the fight begins.
+    function post(p, cell) {
+        var F = C.front, x = (cell % C.dishSize - (C.dishSize - 1) / 2) * F.gap, z = F.first + Math.floor(cell / C.dishSize) * F.step
+        return p ? { x: -x, z: -z } : { x: x, z: z }
+    }
     // The glass wall is round.
     function inside(u) { var d = Math.hypot(u.x, u.z); if (d > C.round) { u.x *= C.round / d; u.z *= C.round / d } }
 
-    // Cells that leave together with this one.
-    function flock(cells, cell) {
-        var m = cells[cell]
-        if (!m || m.v > C.flock) return m ? [cell] : []
-        return cells.map(function(x, i) { return x && x.v === m.v ? i : -1 }).filter(function(i) { return i >= 0 })
-    }
-
-    // Chances of blue, yellow and red newborns at a temperature between 0 and 1.
-    function chances(heat) {
-        var blue = Math.max(0, 1 - heat * 2), red = Math.max(0, heat * 2 - 1), yellow = 1 - blue - red, s = C.grow.stray
-        function dirty(k) { return k * (1 - s * 3) + s }
-        return { 1: dirty(blue), 4: dirty(yellow), 2: dirty(red) }
-    }
-    function between(pair, heat) { return pair[0] + (pair[1] - pair[0]) * heat }
-    // The colour a temperature is about.
-    function favourite(heat) { return heat < 0.3 ? C.BLUE : heat > 0.7 ? C.RED : C.YELLOW }
-    function heatOf(colour) { return colour === C.BLUE ? 0.05 : colour === C.RED ? 0.95 : 0.5 }
-
+    // The thermostat has three marks.
+    function climate(heat) { return C.climate[Math.max(0, Math.min(2, Math.round(heat * 2)))] }
     function strength(a, b) { return C.kinds[a].beats === b ? C.counter : 1 }
-    // Whoever has fewer hexes grows faster, so a lost battle is not a lost match. A beginner's rival grows slower.
-    function hunger(g, p) {
-        var behind = Math.max(0, land(g, 1 - p) - land(g, p)) / (CELLS.length - 2)
-        return (1 - C.grow.mercy * behind) * (g.mode === 'solo' && p === 1 ? C.levels[Math.min(C.levels.length - 1, g.level)].lag : 1)
+    function moves(cells) { return D.DIRS.some(function(dir) { return D.slide(cells, dir).changed }) }
+
+    // What a player is expected to do now: 'gift', 'pick', 'slide', 'ready' or 'wait'.
+    function turn(g, p) {
+        var pl = g.players[p]
+        if (g.phase !== 'play' || g.stage !== 'grow' || pl.ready) return 'wait'
+        if (pl.gifts) return 'gift'
+        if (pl.offer && !pl.offer.wait) return 'pick'
+        return pl.food >= 1 && moves(pl.cells) ? 'slide' : 'ready'
     }
-    // Where the match is now: round from 0, phase, seconds left in it. Follows from the time alone.
-    var CIRCLE = C.phases.reduce(function(s, p) { return s + p.time }, 0)
-    function phase(g) {
-        var round = Math.min(C.rounds - 1, Math.floor(g.time / CIRCLE + 1e-9)), at = g.time - round * CIRCLE, i = 0
-        while (i < C.phases.length - 1 && at >= C.phases[i].time - 1e-9) at -= C.phases[i++].time
-        return { round: round, index: i, key: C.phases[i].key, name: C.phases[i].name, pace: C.phases[i].pace, left: C.phases[i].time - at }
+    // Drops that a harvest of this colour would bring.
+    function income(g, p, colour) {
+        var extra = (g.players[p].strains.dew || 0) * C.strains.dew.gives.dew, own = soil(g).filter(function(t) { return t.owner === p && t.food > 0 && t.c === colour }).length
+        return Math.round((C.food.base + extra + own) * share(g, p))
     }
-    function covered(g) { return phase(g).round < C.siege }
-    // Pushes that the next round will bring.
-    function income(g, p) { return C.food.base + (g.players[p].strains.dew || 0) * C.strains.dew.gives.dew + Math.floor(soil(g).filter(function(t) { return t.owner === p && t.food > 0 }).length * C.food.share) }
-    function rushing(g) { return g.time >= C.length - C.rush }
+    // A beginner's rival gets fewer drops.
+    function share(g, p) { return g.mode === 'solo' && p === 1 ? C.levels[Math.min(C.levels.length - 1, g.level)].drops : 1 }
 
     window.petriRules = {
-        CELLS: CELLS, inside: inside, mirror: mirror, soil: soil, land: land, rotten: rotten, beside: beside, under: under, gate: gate, flock: flock,
-        chances: chances, between: between, favourite: favourite, heatOf: heatOf, strength: strength, hunger: hunger, rushing: rushing, covered: covered, phase: phase, income: income
+        CELLS: CELLS, inside: inside, mirror: mirror, soil: soil, land: land, rotten: rotten, beside: beside, under: under, post: post,
+        climate: climate, strength: strength, moves: moves, turn: turn, income: income, share: share
     }
 })()

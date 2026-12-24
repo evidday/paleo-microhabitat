@@ -1,9 +1,9 @@
 // Gestures and the few words around the scene. Only dispatches actions and reads state.
-// Swipe: push my dish. Tap: a mushroom goes to battle, a sample is bartered. Slider: temperature.
+// Swipe: push my dish. Tap: choose one of three; in a fight throw the ice. Slider: temperature.
 ;(function() {
     'use strict'
-    var C = petriConfig, R = petriRules, D = petriDish, STEP = 24, TURN = 32
-    var touch = null, noteUntil = 0, noteText = '', opened = false, last = '', shown = '', heard = 0, memory = { wins: 0, found: [], push: 0, send: 0, heat: 0, flock: 0, phases: 0, kin: [], deals: 0 }
+    var C = petriConfig, R = petriRules, D = petriDish, STEP = 24
+    var drawn = null, touch = null, noteUntil = 0, noteText = '', opened = false, last = '', shown = '', heard = 0, memory = { wins: 0, found: [], push: 0, pick: 0, ice: 0, warmth: 0, gift: 0, mold: 0, step: 0, kin: [] }
     try { Object.assign(memory, JSON.parse(localStorage.getItem('petri-lab') || '{}')) } catch (e) {}
 
     function $(id) { return document.getElementById(id) }
@@ -17,119 +17,180 @@
     // ---------- actions ----------
     function slide(dir) {
         if (!playing()) return
-        var next = D.slide(mine().cells, dir), fuses = next.merges
-        if (next.changed && mine().food < 1) { petriRoom.dispatch('P_SLIDE', { o: me(), dir: dir }); note('Капли кончились. Их приносят соты', 2200); return }
+        var turn = R.turn(game(), me())
+        if (turn === 'pick' || turn === 'gift') { petriView.refuse(); note(turn === 'pick' ? 'Сначала выбери гриб' : 'Сначала выбери подарок', 1400); return }
+        if (turn !== 'slide') return
+        var fuses = D.slide(mine().cells, dir).merges
         petriRoom.dispatch('P_SLIDE', { o: me(), dir: dir })
-        if (!fuses.length) return
         memory.push++
         fuses.forEach(function(m) { discover(m.c) })
         keep()
     }
-    function send(cell) {
-        var m = playing() && mine().cells[cell]
-        if (!m) return
-        if (!memory.flock && m.v === C.flock && R.flock(mine().cells, cell).length > 1) { memory.flock = 1; note('Четвёрки бегут роем и бьют чаще!') }
-        petriRoom.dispatch('P_SEND', { o: me(), cell: cell })
-        memory.send++
+    function choose(i) {
+        var turn = playing() ? R.turn(game(), me()) : 'wait', p = mine()
+        if (turn === 'pick') {
+            var one = p.offer.list[i]
+            if (!one) return
+            petriRoom.dispatch('P_PICK', { o: me(), i: i })
+            memory.pick++
+            discover(one.c)
+        }
+        if (turn === 'gift') {
+            var gift = p.gifts[i]
+            // Nobody chooses blindly: the tray has to be on the table.
+            if (!gift || !petriView.served()) return
+            if (!gift.strain && !petriBreed.pay(p.cells, gift.price)) { petriView.refuse(); note('Для обмена ' + lack(p, gift), 2600); return }
+            petriRoom.dispatch('P_PICK', { o: me(), i: i })
+            memory.gift++
+            noteUntil = 0
+        }
         keep()
     }
     var CALL = { 1: 'синий', 2: 'красный', 4: 'жёлтый' }
-    function barter(id) {
-        var m = playing() && game().market.find(function(x) { return x && x.id === id })
-        if (!m) return
-        var what = m.strain ? C.strains[m.strain].name + ': ' + C.strains[m.strain].does : C.kinds[m.give.c].name + ' ' + m.give.v + ' в обмен'
-        if (petriBreed.pay(mine().cells, m.price)) { petriRoom.dispatch('P_BUY', { o: me(), id: id }); memory.deals++; keep(); note(what, 2600) }
-        else {
-            petriView.refuse(id)
-            // Babies do not pay: say it when they are the only thing in the way.
-            var grown = mine().cells.map(function(c) { return c && { v: Math.max(C.grown, c.v), c: c.c } })
-            note(petriBreed.pay(grown, m.price) ? 'Двойки ещё малы, срасти их: в цене четвёрки и больше' : what + '. Цена: ' + m.price.map(function(c) { return CALL[c] }).join(', '), 3000)
-        }
-    }
-    function sendBest(column) {
-        var best = -1, cells = mine() ? mine().cells : []
-        cells.forEach(function(m, i) { if (m && (column < 0 || i % C.dishSize === column) && (best < 0 || m.v > cells[best].v)) best = i })
-        if (best >= 0) send(best)
+    // Which colours an exchange still wants.
+    function lack(p, gift) { var ok = petriBreed.covered(p.cells, gift.price), no = gift.price.filter(function(c, i) { return !ok[i] }); return (no.length > 1 ? 'нужны ' : 'нужен ') + no.map(function(c) { return CALL[c] }).join(' и ') + ' от ' + C.grown }
+    function fight() { if (playing() && R.turn(game(), me()) === 'ready') petriRoom.dispatch('P_READY', { o: me() }) }
+    function toss(x, y) {
+        var at = playing() && game().stage === 'fight' && !game().over && mine().ice > 0 && petriView.spot(x, y)
+        if (!at) return
+        petriRoom.dispatch('P_THROW', { o: me(), x: at.x, z: at.z })
+        memory.ice++
+        keep()
     }
     // A new mix is an event: its name and habit are told once, right when it appears.
     function discover(mask) {
         if (memory.found.indexOf(mask) >= 0) return
         memory.found.push(mask)
-        if (C.primaries.indexOf(mask) < 0) note('Новый вид! ' + C.kinds[mask].name + ': ' + C.kinds[mask].does, 3600)
+        if (C.primaries.indexOf(mask) < 0) note('Новый вид! ' + C.kinds[mask].name + ': ' + C.kinds[mask].does, 3200)
         recipes()
     }
 
     // ---------- words ----------
     // One short line at a time. After the first match only news and warnings are left.
     function lesson() {
-        var p = mine(), pair = null, big = -1
+        var g = game(), p = mine(), turn = R.turn(g, me()), pair = null
+        if (g.stage === 'fight') return { text: memory.ice < 2 && p.ice > 0 && !g.over ? 'Нажми на поле: бросишь лёд' : '' }
+        if (g.stage === 'mold') return { text: memory.mold > 2 ? '' : g.left > C.after.harvest ? 'Плесень лезет на ничьи соты' : g.round < C.rounds - 1 ? 'Каждая твоя сота этого цвета даёт каплю' : '' }
+        if (turn === 'gift') return { text: petriView.served() ? 'Подарок: выбери одно' : '' }
+        if (turn === 'pick') return { text: memory.pick < 3 ? p.offer.cells.length > 1 ? 'Кто сядет на светлые клетки?' : 'Кто сядет на светлую клетку?' : '' }
+        if (turn === 'ready') return { text: p.food < 1 ? memory.gift < 3 ? 'Капли кончились' : '' : 'Двигать больше некуда' }
+        if (turn === 'wait') return { text: g.mode === 'room' ? 'Ждём друга' : 'Ждём доктора' }
         if (memory.push < 3) {
             D.DIRS.some(function(dir) { var s = D.slide(p.cells, dir); if (s.merges.length) pair = dir; return pair })
             return { text: 'Смахни: одинаковые срастутся', cue: { path: { left: [6, 5], right: [5, 6], up: [9, 5], down: [5, 9] }[pair || 'left'] } }
         }
-        p.cells.forEach(function(m, i) { if (m && (big < 0 || m.v > p.cells[big].v)) big = i })
-        if (memory.send < 3) return { text: 'Нажми на гриб: он пойдёт в бой', cue: big >= 0 ? { path: [big] } : null }
-        if (memory.heat < 1) return { text: 'Жара: быстро, но мелко. Холод: медленно, зато крупно', heat: true }
-        var deal = game().market.find(function(m) { return m && petriBreed.pay(p.cells, m.price) })
-        if (memory.deals < 1 && deal) return { text: 'Нажми: отдашь эти грибы и получишь подарок', cue: { path: [petriBar.place(game(), deal.id)] } }
-        if (p.cells.every(Boolean) && !D.DIRS.some(function(dir) { return D.slide(p.cells, dir).merges.length })) return { text: 'Чашка полна: выпускай грибы!' }
+        if (p.offer && p.offer.wait) return { text: 'Мороз! Сдвинь ещё раз, оттают' }
+        if (memory.warmth < 1 && memory.pick > 3) return { text: 'Жара: по двое. Холод: реже, но крупнее', heat: true }
         return { text: '' }
     }
+    function roman(n) { return 'I'.repeat(n) }
     function frame() {
         var g = game()
-        if (!g.players) return
-        var now = performance.now(), l = playing() ? lesson() : { text: g.phase === 'play' ? 'Друг отошёл, партия на паузе' : '' }, text = now < noteUntil ? noteText : l.text
-        petriView.cue(now < noteUntil || touch ? null : l.cue || null)
+        if (!g.players || !petriView.ready()) return
+        var now = performance.now(), desk = petriView.desk() && g.stage === 'grow' && g.phase === 'play', turn = R.turn(g, me()), l = playing() ? lesson() : { text: g.phase === 'play' ? 'Друг отошёл, партия на паузе' : '' }, text = now < noteUntil ? noteText : l.text
+        petriView.cue(now < noteUntil || touch || !desk ? null : l.cue || null)
         if (text !== last) { last = text; $('say').textContent = text; $('say').hidden = !text }
-        // A combination on the table is told once in words, then it stays in the paint sheet.
         if (g.eventId < heard) heard = 0
         g.events.forEach(function(e) {
             if (e.id <= heard) return
             heard = e.id
-            if (e.kind !== 'kin' || e.o !== me() || memory.kin.indexOf(e.key) >= 0) return
-            var k = C.sets[e.key] || C.families[e.key]
-            memory.kin.push(e.key); keep()
-            note((C.sets[e.key] ? 'Секретный набор! ' : 'Семья! ') + k.name + ': ' + k.does, 3200)
+            if (e.kind === 'stage' && e.key === 'mold') { memory.mold++; keep() }
+            if (e.kind !== 'kin' || e.o !== me()) return
+            var set = C.sets[e.key], k = set || C.classes[e.key[0]]
+            // What a class or a secret set does is told once in words, then it stays in the rules.
+            if (set ? memory.kin.indexOf(e.key) >= 0 : memory.step > 5) return
+            if (set) memory.kin.push(e.key); else memory.step++
+            keep()
+            note((set ? 'Секретный набор! ' : '') + k.name + (set ? '' : ' ' + roman(Number(e.key[2]))) + ': ' + k.does, 2800)
         })
-        // The clock counts the phase; the dots under it count the rounds.
-        var ph = R.phase(g), left = Math.max(0, Math.ceil(ph.left - 1e-6))
-        if ($('left').textContent !== String(left)) $('left').textContent = left
-        if (shown !== ph.round + ph.key) {
-            shown = ph.round + ph.key
-            $('phase').textContent = ph.name
-            $('clock').className = ph.key
-            $('rounds').innerHTML = C.phases.length ? Array.from({ length: C.rounds }, function(x, i) { return '<s class="' + (i < ph.round ? 'past' : i === ph.round ? 'now' : '') + '"></s>' }).join('') : ''
-            // In the first matches every phase says what to do in it.
-            if (memory.phases < 6 && memory.push > 2) { memory.phases++; keep(); note({ grow: 'Рост: сращивай грибы, пока мир', fight: R.covered(g) ? 'Драка за соты: выпускай своих!' : 'Теперь можно свалить грибницу!', mold: 'Плесень: грибы её отскребут' }[ph.key], 2600) }
+        // The clock counts the fight, the dots under it count the rounds.
+        var counting = g.stage === 'fight' || g.stage === 'grow' && g.mode === 'room' && g.players[0].ready !== g.players[1].ready, left = counting ? String(Math.max(0, Math.ceil(g.left - 1e-6))) : ''
+        if ($('left').textContent !== left) $('left').textContent = left
+        var scene = g.round + g.stage + (desk && turn === 'gift' && petriView.served() ? 'gift' : '')
+        if (shown !== scene) {
+            shown = scene
+            $('phase').textContent = C.stages[g.stage]
+            $('clock').className = g.stage
+            $('rounds').innerHTML = Array.from({ length: C.rounds }, function(x, i) { return '<s class="' + (i < g.round ? 'past' : i === g.round ? 'now' : '') + '"></s>' }).join('')
+            place()
         }
         $('heat').classList.toggle('ready', !!l.heat && now >= noteUntil)
+        $('heat').hidden = !desk || turn === 'gift' || turn === 'ready' || turn === 'wait'
+        $('fight').hidden = !desk || turn !== 'ready'
+        choices(desk, turn)
+        classes(desk)
         if (g.phase === 'over') over(g)
         else if (opened) { opened = false; if ($('over').open) $('over').close() }
     }
+    // Three real buttons lie over the three samples: names, what they do and which class climbs.
+    function choices(desk, turn) {
+        var p = mine(), icy = p.offer && p.offer.wait > 0 && !p.gifts, list = !desk || p.gifts && !petriView.served() ? null : p.gifts || p.offer && p.offer.list, key = !list ? '' : (p.gifts ? 'g' + list[0].id : 'o' + p.offer.id + p.offer.wait) + turn
+        if (key === drawn) return
+        drawn = key
+        $('choice').hidden = !list
+        if (!list) return
+        $('choice').className = (p.gifts ? 'gifts' : '') + (petriView.side() ? ' side' : '')
+        $('choice').setAttribute('aria-label', p.gifts ? 'Подарок: две мутации и обмен, выбери одно' : 'Выбери одного из трёх')
+        Array.from($('choice').children).forEach(function(b, i) {
+            var m = list[i], name = '', more = ''
+            if (m.strain) { name = C.strains[m.strain].name; more = C.strains[m.strain].does }
+            else if (m.give) { name = 'Обмен'; more = petriBreed.pay(p.cells, m.price) ? 'отдай ' + (m.price.length > 2 ? 'троих' : 'двоих') + ', получи ' + m.give.v : lack(p, m) }
+            else {
+                name = C.kinds[m.c].name
+                // Which class this one would lift a step higher.
+                var next = p.cells.slice(), free = p.offer.cells.length ? p.offer.cells : next.map(function(x, n) { return x ? -1 : n }).filter(function(n) { return n >= 0 }).slice(0, p.offer.count)
+                free.forEach(function(cell) { next[cell] = { v: m.v, c: m.c } })
+                petriBreed.kin(next).forEach(function(k) { if (C.sets[k] ? p.kin.indexOf(k) < 0 : petriBreed.level(p.kin, k[0]) < Number(k[2])) more = C.sets[k] ? 'набор!' : C.classes[k[0]].name + ' ' + roman(Number(k[2])) })
+            }
+            b.disabled = !!icy
+            b.classList.toggle('up', !p.gifts && !!more)
+            b.classList.toggle('poor', !!m.give && !petriBreed.pay(p.cells, m.price))
+            b.children[0].textContent = name
+            b.children[1].textContent = more
+            b.setAttribute('aria-label', m.give || m.strain ? name + ': ' + more : name + ' ' + m.v + (p.offer.count > 1 ? ', двое' : '') + (more ? ', ' + more : ''))
+        })
+    }
+    // Three rings by my dish: the number inside is the step of the class, the ring fills up to the next one.
+    function classes(desk) {
+        $('classes').hidden = !desk
+        if (!desk) return
+        var sum = petriBreed.census(mine().cells), row = $('classes').children
+        ;[2, 1, 4].forEach(function(c, i) {
+            var n = petriBreed.level(mine().kin, c), from = n ? C.steps[n - 1] : 0, to = C.steps[n], part = to ? Math.round((sum[c] - from) / (to - from) * 100) : 100, key = n + ':' + part
+            if (row[i].dataset.key === key) return
+            row[i].dataset.key = key
+            row[i].style.setProperty('--part', part + '%')
+            row[i].firstElementChild.textContent = roman(n)
+            row[i].setAttribute('aria-label', C.classes[c].name + ', ступень ' + n + (to ? ', до следующей ' + Math.ceil(to - sum[c]) : ''))
+        })
+    }
     // Words, the clock and the thermostat stand where the scene puts their dishes.
     function place() {
-        var box = $('game').getBoundingClientRect()
-        ;[['heat', 'heat'], ['say', 'hint'], ['clock', 'clock']].forEach(function(x) {
-            var at = petriView.point(x[1])
-            $(x[0]).style.left = at.x - box.left + 'px'
-            $(x[0]).style.top = at.y - box.top + 'px'
+        var box = $('game').getBoundingClientRect(), field = game().stage && game().stage !== 'grow', gift = playing() && petriView.desk() && petriView.served() && R.turn(game(), me()) === 'gift'
+        function put(el, name) { var at = petriView.point(name); el.style.left = at.x - box.left + 'px'; el.style.top = at.y - box.top + 'px' }
+        put($('heat'), 'heat'); put($('fight'), 'fight'); put($('clock'), 'clock'); put($('classes'), 'classes'); put($('say'), field ? 'field' : gift ? 'tray' : 'hint')
+        $('say').classList.toggle('field', !!field)
+        $('say').classList.toggle('tray', gift)
+        Array.from($('choice').children).forEach(function(b, i) {
+            if (gift) { var r = petriView.card(i); b.style.left = r.x + 'px'; b.style.top = r.y + 'px'; b.style.setProperty('--wide', r.w + 'px'); b.style.setProperty('--high', r.h + 'px'); b.style.setProperty('--cover', r.cover + 'px'); return }
+            put(b, i); b.style.setProperty('--wide', petriView.unit() * (petriView.side() ? 2.3 : 2.5) + 'px'); b.style.setProperty('--cover', petriView.unit() * 2.0 + 'px')
         })
-        $('heat').style.width = Math.max(136, petriView.unit() * 3.9) + 'px'
+        $('heat').style.width = Math.max(150, petriView.unit() * 4.4) + 'px'
+        drawn = null
     }
 
     // The paint sheet: who is who, who beats whom and what mixes into what. Unknown mixes stay a riddle.
     function recipes() {
         var list = $('recipes')
         list.textContent = ''
-        ;[2, 4, 1].forEach(function(c) { line([c], C.kinds[c].name + ': ' + C.kinds[c].does, C.kinds[c].beats) })
+        ;[2, 4, 1].forEach(function(c) { line([c], C.classes[c].name + ' ' + C.classes[c].does, C.kinds[c].beats) })
         ;[[2, 4], [1, 4], [1, 2], [1, 2, 4]].forEach(function(from) {
             var made = from.reduce(function(m, c) { return m | c }, 0), known = memory.found.indexOf(made) >= 0
             line(from.concat(known ? made : 0), known ? C.kinds[made].name + ': ' + C.kinds[made].does : 'ещё не открыт')
         })
-        // Families and secret sets.
+        // Secret sets.
         var kin = $('kin')
         kin.textContent = ''
-        Object.keys(C.families).forEach(function(c) { group(Array.from({ length: C.families[c].need }, function() { return Number(c) }), C.families[c], true) })
         Object.keys(C.sets).forEach(function(k) { group(C.sets[k].of, C.sets[k], memory.kin.indexOf(k) >= 0) })
         function group(of, k, known) {
             var li = document.createElement('li'), row = document.createElement('span')
@@ -139,7 +200,7 @@
             kin.append(li)
         }
         var own = mine() ? mine().strains : {}, names = Object.keys(own)
-        $('strains').textContent = names.length ? 'Мутации: ' + names.map(function(k) { return C.strains[k].name + (own[k] > 1 ? ' ×' + own[k] : '') + ' (' + C.strains[k].does + ')' }).join(', ') + '.' : 'Мутаций пока нет: подарок лежит слева под чашкой.'
+        $('strains').textContent = names.length ? 'Мутации: ' + names.map(function(k) { return C.strains[k].name + (own[k] > 1 ? ' ×' + own[k] : '') + ' (' + C.strains[k].does + ')' }).join(', ') + '.' : 'Мутаций пока нет: подарок дают перед каждым новым кругом.'
         // The last blot of a mix is its result.
         function line(blots, text, beats) {
             var li = document.createElement('li'), row = document.createElement('span'), words = document.createElement('span')
@@ -149,7 +210,7 @@
                 row.append(blot(c))
             })
             words.append(text)
-            if (beats) words.append(', бьёт ', blot(beats))
+            if (beats) words.append(', опасны для ', blot(beats))
             li.append(row, words)
             list.append(li)
         }
@@ -169,80 +230,82 @@
         if (g.mode === 'solo' && win) { memory.wins++; up = memory.wins < C.levels.length ? ' Доктор ' + C.doctors[1] + ' обиделся и станет играть быстрее.' : ' Доктор ' + C.doctors[1] + ' уже играет на полную.' }
         keep()
         $('over-title').textContent = g.cause === 'mold' ? 'Победила плесень' : g.winner < 0 ? 'Ничья' : win ? 'Опыт удался!' : g.mode === 'room' ? 'Победил друг' : 'Победил доктор ' + C.doctors[1]
-        $('over-text').textContent = (g.cause === 'mother' ? 'Грибница не устояла.' : g.cause === 'mold' ? 'Она заняла сот: ' + R.rotten(g) + '. Отскребайте её в конце круга.' : 'Время вышло, решили соты: ' + R.land(g, who) + ' против ' + R.land(g, 1 - who) + '.') + ' Твой самый большой гриб: ' + p.best + ', смесей: ' + p.mixes + ', побеждено: ' + p.wins + '.' + up
+        $('over-text').textContent = (g.cause === 'mother' ? 'Грибница не устояла.' : g.cause === 'mold' ? 'Она заняла сот: ' + R.rotten(g) + '. Её отскребают грибы, которые на неё наступят.' : 'Четыре круга позади, решили соты: ' + R.land(g, who) + ' против ' + R.land(g, 1 - who) + '.') + ' Твой самый большой гриб: ' + p.best + ', смесей: ' + p.mixes + ', побеждено: ' + p.wins + '.' + up
         $('journal').innerHTML = petriJournal.chart(who ? g.log.map(function(r) { return [r[1], r[0]] }) : g.log, names)
-        setTimeout(function() { if (game().phase === 'over' && !$('over').open) $('over').showModal() }, 1500)
+        setTimeout(function() { if (game().phase === 'over' && !$('over').open) $('over').showModal() }, g.cause === 'mother' ? 3200 : 1500)
     }
 
     // ---------- input ----------
     function direction(dx, dy) { return Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 'right' : 'left' : dy > 0 ? 'down' : 'up' }
-    // On my half of the screen a finger pushes and taps. On the field it moves the camera, two fingers or the wheel bring it closer.
+    // While mushrooms grow a swipe anywhere pushes the dish. In a fight a tap throws the ice, a drag moves the camera,
+    // two fingers or the wheel bring it closer.
     function bindScene() {
         var scene = $('scene'), hands = {}, pinch = 0
         function two() { return Object.keys(hands).map(function(id) { return hands[id] }) }
         scene.addEventListener('pointerdown', function(e) {
             if (e.button || !game().players) return
             scene.setPointerCapture(e.pointerId)
-            var cell = petriView.pick(e.clientX, e.clientY)
-            if (cell === null) { hands[e.pointerId] = { x: e.clientX, y: e.clientY }; pinch = 0; return }
-            touch = { x: e.clientX, y: e.clientY, id: e.pointerId, dir: '', cell: cell, deal: petriView.flask(e.clientX, e.clientY) }
+            if (game().stage !== 'grow') { hands[e.pointerId] = { x: e.clientX, y: e.clientY, far: 0 }; pinch = 0; return }
+            touch = { x: e.clientX, y: e.clientY, id: e.pointerId, done: false }
         })
-        // One finger may draw a whole chain of pushes: every turn of the line is a new one.
         scene.addEventListener('pointermove', function(e) {
             var hand = hands[e.pointerId], b = scene.getBoundingClientRect()
             if (hand) {
                 var list = two(), dx = e.clientX - hand.x, dy = e.clientY - hand.y
-                if (list.length < 2) petriView.pan(hand.x - b.left, hand.y - b.top, dx, dy)
+                hand.far += Math.abs(dx) + Math.abs(dy)
+                if (hand.far > 12 && list.length < 2) petriView.pan(hand.x - b.left, hand.y - b.top, dx, dy)
                 hand.x = e.clientX; hand.y = e.clientY
                 if (list.length > 1) {
                     var wide = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y)
                     if (pinch) petriView.zoom((list[0].x + list[1].x) / 2 - b.left, (list[0].y + list[1].y) / 2 - b.top, wide / pinch)
                     pinch = wide
+                    list.forEach(function(h) { h.far = 99 })
                 }
                 return
             }
-            if (!touch || touch.id !== e.pointerId) return
-            var mx = e.clientX - touch.x, my = e.clientY - touch.y, far = Math.max(Math.abs(mx), Math.abs(my))
-            if (far < (touch.dir ? TURN : STEP)) return
-            var dir = direction(mx, my)
-            touch.x = e.clientX; touch.y = e.clientY
-            if (dir === touch.dir) return
-            touch.dir = dir
-            slide(dir)
+            if (!touch || touch.id !== e.pointerId || touch.done) return
+            var mx = e.clientX - touch.x, my = e.clientY - touch.y
+            if (Math.max(Math.abs(mx), Math.abs(my)) < STEP) return
+            touch.done = true
+            slide(direction(mx, my))
         })
         scene.addEventListener('pointerup', function(e) {
+            var hand = hands[e.pointerId]
             delete hands[e.pointerId]
             pinch = 0
-            if (!touch || touch.id !== e.pointerId) return
-            var t = touch
-            touch = null
-            if (t.dir) return
-            if (t.deal !== null) barter(t.deal)
-            else if (t.cell >= 0) send(t.cell)
+            if (hand && hand.far <= 12) toss(e.clientX, e.clientY)
+            if (touch && touch.id === e.pointerId) touch = null
         })
         scene.addEventListener('pointercancel', function(e) { delete hands[e.pointerId]; pinch = 0; touch = null })
         scene.addEventListener('wheel', function(e) {
             e.preventDefault()
             var b = scene.getBoundingClientRect()
-            petriView.zoom(e.clientX - b.left, e.clientY - b.top, Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0012)))
+            if (game().players) petriView.zoom(e.clientX - b.left, e.clientY - b.top, Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0012)))
         }, { passive: false })
         addEventListener('keydown', function(e) {
-            if (document.querySelector('dialog[open]') || $('game').classList.contains('idle') || e.ctrlKey || e.metaKey || e.altKey || e.target === $('degrees')) return
-            var dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' }[e.code], column = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)
-            if (dir) { e.preventDefault(); slide(dir) } else if (column >= 0) sendBest(column)
+            if (document.querySelector('dialog[open]') || $('game').classList.contains('idle') || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target === $('degrees')) return
+            var dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' }[e.code], i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)
+            if (dir) { e.preventDefault(); slide(dir) } else if (i >= 0) choose(i)
+            else if (e.code === 'Enter' && e.target.tagName !== 'BUTTON') fight()
         })
+        Array.from($('choice').children).forEach(function(b, i) { b.addEventListener('click', function() { choose(i) }) })
+        $('fight').addEventListener('click', fight)
         $('degrees').addEventListener('input', function() {
             if (!playing()) return
-            petriRoom.dispatch('P_HEAT', { o: me(), heat: Number(this.value) / 100 })
-            if (memory.heat < 1) { memory.heat = 1; keep() }
+            var k = C.climate[Number(this.value)]
+            petriRoom.dispatch('P_HEAT', { o: me(), heat: Number(this.value) / 2 })
+            this.setAttribute('aria-valuetext', k.name + ': ' + k.does)
+            note(k.name + ': ' + k.does, 2200)
+            if (memory.warmth < 1) { memory.warmth = 1; keep() }
         })
     }
 
     function begin() {
         $('setup').hidden = true
         $('game').classList.remove('idle')
-        $('degrees').value = Math.round((mine() ? mine().heat : 0.5) * 100)
+        $('degrees').value = Math.round((mine() ? mine().heat : 0.5) * 2)
         noteUntil = 0
+        shown = ''
     }
     function start() {
         petriRoom.leave()
@@ -284,7 +347,6 @@
         $('music-toggle').addEventListener('click', nurseryMusic.toggle)
         nurseryMusic.notify()
         D.DIRS.forEach(function(dir) { $('go-' + dir).addEventListener('click', function() { slide(dir) }) })
-        $('go-send').addEventListener('click', function() { sendBest(-1) })
         bindScene()
         recipes()
         petriView.onShape(place)

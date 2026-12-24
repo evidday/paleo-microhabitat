@@ -6,8 +6,6 @@
     // A round dish of radius 1, walls as high as `high`. Thickness is kept in table units by the caller's stretch.
     function dish(r, high) { return new Clay().of(0, 1).lathe([[r + 0.02, -0.30], [r + 0.20, -0.30], [r + 0.235, -0.22], [r + 0.235, high - 0.05], [r + 0.19, high], [r + 0.09, high + 0.01], [r + 0.035, high - 0.05], [r + 0.02, -0.10]], WHITE, null, 128) }
     function lid(r, high) { return new Clay().of(0, 1).lathe([[0.01, high + 0.02], [r * 0.6, high + 0.02], [r, high], [r + 0.05, high - 0.06], [r + 0.05, 0]], WHITE, null, 72) }
-    // A bell jar for a mother.
-    function bell() { return new Clay().of(0, 1).lathe([[1.98, 0], [2.04, 0.06], [1.94, 0.12], [1.92, 1.5], [1.74, 2.25], [1.25, 2.85], [0.5, 3.12], [0.16, 3.16], [0.12, 3.30], [0.24, 3.42], [0.24, 3.56], [0.001, 3.66]], WHITE, null, 64) }
     // Straight glass with a lip; the liquid inside is a separate shape scaled by its level.
     function beaker() { return new Clay().of(0, 1).lathe([[0.001, 0], [0.40, 0], [0.44, 0.05], [0.44, 0.98], [0.50, 1.06], [0.47, 1.065], [0.405, 0.98], [0.40, 0.07], [0.001, 0.05]], WHITE, null, 48) }
     function shot() { return new Clay().of(0, 1).lathe([[0.001, 0], [0.62, 0], [0.64, 0.05], [0.30, 0.16], [0.26, 0.34], [0.60, 0.80], [0.74, 1.35], [0.71, 1.36], [0.56, 0.83], [0.10, 0.42]], WHITE, null, 48) }
@@ -23,9 +21,20 @@
         return g.tube(ring, 0.03, [0.72, 0.74, 0.76], 6)
     }
 
+    // A rounded slab lying on the table: `steps` go from its edge to the middle as [how far inside, height, normal outwards, normal up].
+    function slab(w, d, r, steps, colour, gloss) {
+        var g = new Clay().of(0, gloss || 0.5), n = 48
+        return g.net(steps.length, n, function(i, j) {
+            var a = (j + 0.5) / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), p = steps[Math.min(i, steps.length - 1)], k = i < steps.length ? 1 : 0
+            g.push([((c > 0 ? 1 : -1) * (w / 2 - r) + c * (r - p[0])) * k, p[1], ((s > 0 ? 1 : -1) * (d / 2 - r) + s * (r - p[0])) * k], [c * p[2], p[3], s * p[2]], colour)
+        })
+    }
+    function tray(w, d) { return slab(w, d, 0.42, [[0, -0.45, 1, 0], [0, 0.02, 1, 0], [0.03, 0.07, 0.5, 0.86], [0.08, 0.07, -0.5, 0.86], [0.12, 0.0, -0.6, 0.8], [0.16, -0.02, 0, 1]], WHITE, 0.8) }
+    function card(w, d) { return slab(w, d, 0.26, [[0, -0.05, 1, 0], [0, 0.02, 0.8, 0.6], [0.03, 0.05, 0, 1]], WHITE, 0.3) }
+
     function init(gl, field, mine) {
         function m(g) { return gl.mesh(g) }
-        kit = { gl: gl, field: field, mine: mine, fieldDish: m(dish(field, 1.15)), myDish: m(dish(mine, 0.85)), clean: m(dish(1.75, 0.42)), lid: m(lid(1.95, 0.42)), bell: m(bell()), beaker: m(beaker()), shot: m(shot()), bottle: m(bottle()), liquid: m(liquid()), wine: m(wine()), loop: m(loop()), disc: m(new Clay().ring(0, 1, 48, WHITE)), ball: m(new Clay().of(0.2, 0.7).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), puff: m(new Clay().of(1, 0).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), drop: m(new Clay().of(0, 1, 0.12).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), glow: m(new Clay().of(0, 0, 1).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 7 })), tooth: m(new Clay().of(0, 0.9).ball(0, 0, 0, 0.7, 1, 0.45, [1, 0.99, 0.94], { rows: 6 })), hoop: m(new Clay().ring(0.86, 1, 56, WHITE)), thin: m(new Clay().ring(0.95, 1, 64, WHITE)), star: m(star()) }
+        kit = { gl: gl, field: field, mine: mine, fieldDish: m(dish(field, 1.15)), myDish: m(dish(mine, 0.85)), clean: m(dish(1.75, 0.42)), lid: m(lid(1.95, 0.42)), beaker: m(beaker()), shot: m(shot()), bottle: m(bottle()), liquid: m(liquid()), wine: m(wine()), loop: m(loop()), disc: m(new Clay().ring(0, 1, 48, WHITE)), ball: m(new Clay().of(0.2, 0.7).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), puff: m(new Clay().of(1, 0).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), drop: m(new Clay().of(0, 1, 0.12).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), glow: m(new Clay().of(0, 0, 1).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 7 })), tooth: m(new Clay().of(0, 0.9).ball(0, 0, 0, 0.7, 1, 0.45, [1, 0.99, 0.94], { rows: 6 })), hoop: m(new Clay().ring(0.86, 1, 56, WHITE)), thin: m(new Clay().ring(0.95, 1, 64, WHITE)), star: m(star()) }
         return kit
     }
     function star() {
@@ -47,9 +56,9 @@
         full(kit.bottle, kit.liquid, 9.4, -12.6, 1.55, [0.55, 0.68, 0.74], 1.05); full(kit.bottle, kit.liquid, 12.4, -10.8, 1.55, [0.55, 0.68, 0.74], 1.2); full(kit.bottle, kit.liquid, 15.2, -8.6, 1.55, [0.55, 0.68, 0.74], 0.9)
         for (var i = 0; i < 4; i++) { gl.glass(kit.clean, { pos: [15.6, y + 0.3 + i * 0.62, 3.2], mul: [0.85, 0.93, 0.96] }) }
         gl.glass(kit.lid, { pos: [13.6, y + 0.02, 8.6], roll: 0.0, mul: [0.85, 0.93, 0.96] })
-        full(kit.beaker, kit.liquid, -14.6, 6.4, 2.5, [0.40, 0.10, 0.62], 0.62)
+        full(kit.beaker, kit.liquid, -17.5, -4.6, 2.5, [0.40, 0.10, 0.62], 0.62)
         gl.body(kit.loop, { pos: [-13.4, y, 0.5], scale: 1.2, yaw: -0.42 })
     }
 
-    window.petriLab = { init: init, props: props, full: full }
+    window.petriLab = { init: init, props: props, full: full, tray: tray, card: card }
 })()

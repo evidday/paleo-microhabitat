@@ -20,11 +20,10 @@
     document.getElementById('setup').addEventListener('click', function(e) { if (e.target.closest('#play')) nurseryMusic.start() })
     nurseryMusic.init()
 
-    // The rival acts at the pace of its level. In a room there is a friend instead.
+    // The rival acts at the pace of its level and hurries up when it is waited for. In a room there is a friend instead.
     function rival(g) {
-        // In the very first match it waits until the newcomer has sent somebody.
-        if (g.mode !== 'solo' || g.level === 0 && !g.players[0].sent && g.time < 30) return
-        wait -= C.tick
+        if (g.mode !== 'solo') return
+        wait -= C.tick * (g.players[0].ready ? 8 : 1)
         if (wait > 0) return
         wait += C.levels[Math.min(C.levels.length - 1, g.level)].pace
         var a = petriBot.choose(g, 1, g.level)
@@ -47,7 +46,7 @@
             petriSystem.update(C.tick)
         }
         g = store.state.petri
-        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : petriRules.rushing(g) ? 'battle' : 'prepare', challenge: g.time > 60 })
+        if (g.players) nurseryMusic.sync({ phase: g.phase === 'over' ? 'over' : g.stage === 'fight' ? 'battle' : 'prepare', challenge: g.stage === 'mold' })
         petriRoom.pulse(t)
         petriUI.frame()
         petriView.animate(t, g, petriRoom.viewer(g))
