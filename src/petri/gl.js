@@ -344,7 +344,7 @@
         }
 
         ;['bake', 'steel', 'agar', 'colony', 'body', 'glass', 'mark', 'plate', 'castBody', 'castColony'].forEach(build)
-        var maps = { field: shade(coarse ? 1536 : 2048), dish: shade(1024), tray: shade(1024) }, high = sheet(22, 56), low = sheet(9, 28), flat = sheet(1, 72), plates = { vao: gl.createVertexArray(), buffer: gl.createBuffer() }
+        var maps = { field: shade(coarse ? 1536 : 2048), dish: shade(1024) }, high = sheet(22, 56), low = sheet(9, 28), flat = sheet(1, 72), plates = { vao: gl.createVertexArray(), buffer: gl.createBuffer() }
         gl.bindVertexArray(plates.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plates.buffer)
         ;[[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(function(a) { gl.enableVertexAttribArray(a[0]); gl.vertexAttribPointer(a[0], a[1], gl.FLOAT, false, 44, a[2]) })
         gl.bindVertexArray(null)

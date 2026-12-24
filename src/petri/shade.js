@@ -97,7 +97,7 @@ void main(){vec3 k=vec3(vQ*.5+.5,uKind);vec4 t=texture(uRelief,k),m=texture(uCoa
  o=vec4(film(mix(r,vec3(1.5),uFlash)),a*uAlpha);}`
 
     // ---------- agar ----------
-    // uDish 0: the shared field with hexes; 1: a private dish with sixteen wells.
+    // uDish 0: the shared field with hexes; 1: a private dish with nine wells.
     var AGAR_V = HEAD + 'in vec3 aP;uniform mat4 uView;uniform vec3 uPos;uniform float uSize;out vec3 vW;out vec2 vL;void main(){vL=aP.xz*uSize;vW=uPos+vec3(vL.x,0.,vL.y);gl_Position=uView*vec4(vW,1.);}'
     var AGAR_F = HEAD + LIGHT + `
 in vec3 vW;in vec2 vL;uniform sampler2D uInk,uOwn;uniform float uSize,uDish,uFlip,uHex,uStep,uAlarm;uniform vec3 uJelly,uGlow;out vec4 o;
@@ -106,7 +106,7 @@ const float S3=1.7320508;
 float comb(vec2 p,out vec2 k,out float on){float q=(p.x*S3/3.-p.y/3.)/uHex,r=p.y*2./3./uHex,s=-q-r;float a=floor(q+.5),b=floor(r+.5),c=floor(s+.5);float x=abs(a-q),y=abs(b-r),z=abs(c-s);
  if(x>y&&x>z)a=-b-c;else if(y>z)b=-a-c;k=vec2(uHex*S3*(a+b*.5),uHex*1.5*b);on=max(max(abs(a),abs(b)),abs(a+b))<3.5||(abs(b)==4.&&abs(a+b*.5)<.1)?1.:0.;
  vec2 d=abs(p-k);return uHex*S3*.5-max(d.x,d.x*.5+d.y*S3*.5);}
-float well(vec2 p){vec2 g=p/uStep,i=floor(g);if(i.x<-2.||i.x>1.||i.y<-2.||i.y>1.)return -1.;vec2 d=abs(fract(g)-.5)*uStep-(uStep*.45-.22);return .22-(length(max(d,0.))+min(max(d.x,d.y),0.));}
+float well(vec2 p){vec2 g=p/uStep+.5,i=floor(g);if(i.x<-1.||i.x>1.||i.y<-1.||i.y>1.)return -1.;vec2 d=abs(fract(g)-.5)*uStep-(uStep*.45-.22);return .22-(length(max(d,0.))+min(max(d.x,d.y),0.));}
 void main(){
  vec3 v=normalize(uEye-vW);float rim=length(vL)/uSize;vec2 p=vL*uFlip;
  vec2 deep=-v.xz/max(v.y,.3)*uFlip;vec2 w=vec2(fbm(p*1.15+uTime*.03),fbm(p*1.15+9.-uTime*.025))-.5,w2=vec2(noise(p*4.5+3.),noise(p*4.5+20.))-.5;
