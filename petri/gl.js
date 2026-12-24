@@ -185,7 +185,7 @@
         }
         // `cast` is the part of the table that gets shadows: { at, radius, map }. A scene may borrow the sun of another one: { like }.
         var DARKLESS = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0, 1])
-        // The colour of the lamp over the table.
+        // The colour of the lamp over the table. A scene with its own `mood` is lit by another one.
         var mood = [1, 1, 1]
         function scene(cam, cast) {
             now = look(cam)
@@ -228,7 +228,7 @@
             var p = use(name)
             if (p.scene === s) return
             p.scene = s
-            set('uView', s.m); set('uSun', s.sun); set('uEye', s.eye); set('uTexel', 1 / s.map.n); set('uTime', stamp / 1000 % 3600); set('uMood', mood)
+            set('uView', s.m); set('uSun', s.sun); set('uEye', s.eye); set('uTexel', 1 / s.map.n); set('uTime', stamp / 1000 % 3600); set('uMood', s.mood || mood)
         }
         function furOf(o, s) {
             if (!o.fur || quality.fur < 0.3) return 1
@@ -344,7 +344,7 @@
         }
 
         ;['bake', 'steel', 'agar', 'colony', 'body', 'glass', 'mark', 'plate', 'castBody', 'castColony'].forEach(build)
-        var maps = { field: shade(coarse ? 1536 : 2048), dish: shade(1024) }, high = sheet(22, 56), low = sheet(9, 28), flat = sheet(1, 72), plates = { vao: gl.createVertexArray(), buffer: gl.createBuffer() }
+        var maps = { field: shade(coarse ? 1536 : 2048), dish: shade(1024), tray: shade(1024) }, high = sheet(22, 56), low = sheet(9, 28), flat = sheet(1, 72), plates = { vao: gl.createVertexArray(), buffer: gl.createBuffer() }
         gl.bindVertexArray(plates.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plates.buffer)
         ;[[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(function(a) { gl.enableVertexAttribArray(a[0]); gl.vertexAttribPointer(a[0], a[1], gl.FLOAT, false, 44, a[2]) })
         gl.bindVertexArray(null)

@@ -1,9 +1,9 @@
-// Mutations, families and barter: what makes two armies of the same numbers different. Pure queries, no state writes, no chance.
+// Mutations, classes and exchange: what makes two armies of the same numbers different. Pure queries, no state writes, no chance.
 ;(function() {
     'use strict'
     var C = petriConfig
 
-    // --- barter: a price is a list of colours; one mushroom pays one of them if that colour is in it, whatever its number ---
+    // --- exchange: a price is a list of colours; one mushroom pays one of them if that colour is in it, whatever its number ---
     // Returns the cells that pay, the cheapest ones, or null.
     function pay(cells, price) {
         var best = null
@@ -28,33 +28,36 @@
         })
     }
 
-    // --- families and secret sets ---
-    function census(g, p) {
-        var n = {}
-        g.units.forEach(function(u) { if (u.o === p && u.n > 0 && u.v >= C.grown) n[u.c] = (n[u.c] || 0) + 1 })
-        return n
+    // --- classes and secret sets ---
+    function bits(mask) { return C.primaries.filter(function(b) { return mask & b }) }
+    // What every class has in a dish: a mix shares its number between its colours.
+    function census(cells) {
+        var sum = { 1: 0, 2: 0, 4: 0 }
+        cells.forEach(function(m) { if (m) { var own = bits(m.c); own.forEach(function(b) { sum[b] += m.v / own.length }) } })
+        return sum
     }
-    function families(g, p) {
-        var n = census(g, p)
-        return Object.keys(C.families).filter(function(c) { return (n[c] || 0) >= C.families[c].need }).map(Number)
+    function step(sum) { return C.steps.filter(function(n) { return sum >= n - 1e-9 }).length }
+    // Keys of everything that has gathered: 'colour-step' for a class, a name for a secret set.
+    function kin(cells) {
+        var sum = census(cells), has = {}
+        cells.forEach(function(m) { if (m && m.v >= C.member) has[m.c] = true })
+        return Object.keys(C.classes).filter(function(c) { return step(sum[c]) }).map(function(c) { return c + '-' + step(sum[c]) })
+            .concat(Object.keys(C.sets).filter(function(key) { return C.sets[key].of.every(function(c) { return has[c] }) }))
     }
-    function sets(g, p) {
-        var n = census(g, p)
-        return Object.keys(C.sets).filter(function(key) { return C.sets[key].of.every(function(c) { return n[c] }) })
-    }
+    // The step of a class in such a list, 0 when there is none.
+    function level(list, c) { var k = list.find(function(x) { return x[0] === String(c) && x[1] === '-' }); return k ? Number(k[2]) : 0 }
 
     // Everything that changes the numbers of one side, added up. Equal mutations stack.
     function boost(g, p) {
         var b = { hit: 1, hp: 1, speed: 1, blow: 1, reach: 0, spike: 0, leech: 0, bang: 0, boom: 1, heal: 1, charm: 0, rest: 0, broom: 0, dew: 0, kin: {} }
         function add(x) { Object.keys(x.gives).forEach(function(k) { b[k] += x.gives[k] }) }
-        var own = g.players[p].strains
-        Object.keys(own).forEach(function(k) { for (var i = 0; i < own[k]; i++) add(C.strains[k]) })
-        sets(g, p).forEach(function(k) { add(C.sets[k]) })
-        families(g, p).forEach(function(c) { b.kin[c] = C.families[c].gives })
+        var pl = g.players[p]
+        Object.keys(pl.strains).forEach(function(k) { for (var i = 0; i < pl.strains[k]; i++) add(C.strains[k]) })
+        pl.kin.forEach(function(k) { if (C.sets[k]) add(C.sets[k]); else b.kin[k[0]] = C.classes[k[0]].gives[k[2] - 1] })
         return b
     }
-    // One number of a mushroom: what its side has plus what its family gives.
-    function of(b, u, key) { return b[key] + (b.kin[u.c] && b.kin[u.c][key] || 0) }
+    // One number of a mushroom: what its side has plus what its classes give.
+    function of(b, u, key) { return bits(u.c).reduce(function(sum, c) { return sum + (b.kin[c] && b.kin[c][key] || 0) }, b[key]) }
 
-    window.petriBreed = { pay: pay, covered: covered, families: families, sets: sets, boost: boost, of: of }
+    window.petriBreed = { pay: pay, covered: covered, kin: kin, census: census, level: level, bits: bits, boost: boost, of: of }
 })()
