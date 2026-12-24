@@ -21,17 +21,6 @@
         return g.tube(ring, 0.03, [0.72, 0.74, 0.76], 6)
     }
 
-    // A rounded slab lying on the table: `steps` go from its edge to the middle as [how far inside, height, normal outwards, normal up].
-    function slab(w, d, r, steps, colour, gloss) {
-        var g = new Clay().of(0, gloss || 0.5), n = 48
-        return g.net(steps.length, n, function(i, j) {
-            var a = (j + 0.5) / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), p = steps[Math.min(i, steps.length - 1)], k = i < steps.length ? 1 : 0
-            g.push([((c > 0 ? 1 : -1) * (w / 2 - r) + c * (r - p[0])) * k, p[1], ((s > 0 ? 1 : -1) * (d / 2 - r) + s * (r - p[0])) * k], [c * p[2], p[3], s * p[2]], colour)
-        })
-    }
-    function tray(w, d) { return slab(w, d, 0.42, [[0, -0.45, 1, 0], [0, 0.02, 1, 0], [0.03, 0.07, 0.5, 0.86], [0.08, 0.07, -0.5, 0.86], [0.12, 0.0, -0.6, 0.8], [0.16, -0.02, 0, 1]], WHITE, 0.8) }
-    function card(w, d) { return slab(w, d, 0.26, [[0, -0.05, 1, 0], [0, 0.02, 0.8, 0.6], [0.03, 0.05, 0, 1]], WHITE, 0.3) }
-
     function init(gl, field, mine) {
         function m(g) { return gl.mesh(g) }
         kit = { gl: gl, field: field, mine: mine, fieldDish: m(dish(field, 1.15)), myDish: m(dish(mine, 0.85)), clean: m(dish(1.75, 0.42)), lid: m(lid(1.95, 0.42)), beaker: m(beaker()), shot: m(shot()), bottle: m(bottle()), liquid: m(liquid()), wine: m(wine()), loop: m(loop()), disc: m(new Clay().ring(0, 1, 48, WHITE)), ball: m(new Clay().of(0.2, 0.7).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), puff: m(new Clay().of(1, 0).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), drop: m(new Clay().of(0, 1, 0.12).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 9 })), glow: m(new Clay().of(0, 0, 1).ball(0, 0, 0, 1, 1, 1, WHITE, { rows: 7 })), tooth: m(new Clay().of(0, 0.9).ball(0, 0, 0, 0.7, 1, 0.45, [1, 0.99, 0.94], { rows: 6 })), hoop: m(new Clay().ring(0.86, 1, 56, WHITE)), thin: m(new Clay().ring(0.95, 1, 64, WHITE)), star: m(star()) }
@@ -60,5 +49,5 @@
         gl.body(kit.loop, { pos: [-13.4, y, 0.5], scale: 1.2, yaw: -0.42 })
     }
 
-    window.petriLab = { init: init, props: props, full: full, tray: tray, card: card }
+    window.petriLab = { init: init, props: props, full: full }
 })()

@@ -1,52 +1,41 @@
-// The 2048 half of the game. Pure functions: they never touch the store or the PRNG.
+// My dish: nine places where equal mushrooms fuse by themselves. Pure functions: they never touch the store or the PRNG.
 // A cell is null or { id, v: number, c: colour bits }.
 ;(function() {
     'use strict'
-    var C = petriConfig, N = C.dishSize, DIRS = ['left', 'down', 'right', 'up']
+    var C = petriConfig, N = C.dishSize
 
-    function bits(mask) { return C.primaries.filter(function(b) { return mask & b }) }
+    // Where a newcomer likes to stand: its own row first, the middle of a row before its ends.
+    function seat(cells, c) {
+        var row = C.kinds[c].row, rows = [row, row === 1 ? 0 : 1, row === 0 ? 2 : row === 1 ? 2 : 0], best = -1
+        rows.some(function(r) { return [1, 0, 2].some(function(col) { if (cells[r * N + col]) return false; best = r * N + col; return true }) })
+        return best
+    }
+    function twin(cells, v, c) { return v >= C.maxValue ? -1 : cells.findIndex(function(m) { return !!m && m.v === v && m.c === c }) }
+    // The smallest one: in a full dish it makes room for a bigger newcomer.
+    function weakest(cells) { var at = -1; cells.forEach(function(m, i) { if (m && (at < 0 || m.v < cells[at].v)) at = i }); return at }
 
-    // Equal numbers always fuse, whatever their colours: the colours mix.
-    function canMerge(a, b) { return !!a && !!b && a.v === b.v && a.v < C.maxValue }
-
-    // Cell indexes of every line, listed from the wall the mushrooms slide towards.
-    function lines(dir) {
-        var out = []
-        for (var i = 0; i < N; i++) {
-            var line = []
-            for (var k = 0; k < N; k++) {
-                var d = dir === 'left' || dir === 'up' ? k : N - 1 - k
-                line.push(dir === 'left' || dir === 'right' ? i * N + d : d * N + i)
-            }
-            out.push(line)
+    // A mushroom comes to a dish. It hops on its twin, the two become one twice as big, that one hops on its own twin, and so on.
+    // Returns { cells, cell, v, path: [{ cell, id, v }], kicked } or null when it is too small for a full dish.
+    function add(cells, v, c, id) {
+        var next = cells.slice(), path = [], at = twin(next, v, c), was = -1, kicked = null
+        while (at >= 0) {
+            v *= 2
+            if (was >= 0) next[was] = null
+            next[at] = { id: next[at].id, v: v, c: c }
+            path.push({ cell: at, id: next[at].id, v: v })
+            was = at
+            at = twin(next.map(function(m, i) { return i === was ? null : m }), v, c)
         }
-        return out
+        if (path.length) return { cells: next, cell: was, v: v, path: path, kicked: null }
+        at = seat(next, c)
+        if (at < 0) {
+            at = weakest(next)
+            if (next[at].v > v) return null
+            kicked = { cell: at, id: next[at].id, v: next[at].v, c: next[at].c }
+        }
+        next[at] = { id: id, v: v, c: c }
+        return { cells: next, cell: at, v: v, path: path, kicked: kicked }
     }
 
-    function slide(cells, dir) {
-        var next = cells.map(function() { return null }), moves = [], merges = [], changed = false
-        lines(dir).forEach(function(line) {
-            var put = 0, last = null, lastCell = -1, done = false
-            line.forEach(function(cell) {
-                var tile = cells[cell]
-                if (!tile) return
-                if (last && !done && canMerge(last, tile)) {
-                    var mask = last.c | tile.c
-                    merges.push({ id: last.id, cell: lastCell, v: last.v * 2, c: mask, mixed: mask !== last.c || mask !== tile.c })
-                    last = next[lastCell] = { id: last.id, v: last.v * 2, c: mask }
-                    moves.push({ id: tile.id, from: cell, to: lastCell, eaten: true })
-                    done = changed = true
-                    return
-                }
-                last = tile
-                done = false
-                lastCell = line[put++]
-                next[lastCell] = tile
-                if (lastCell !== cell) { changed = true; moves.push({ id: tile.id, from: cell, to: lastCell }) }
-            })
-        })
-        return { cells: next, moves: moves, merges: merges, changed: changed }
-    }
-
-    window.petriDish = { slide: slide, canMerge: canMerge, bits: bits, DIRS: DIRS }
+    window.petriDish = { add: add, twin: twin, weakest: weakest }
 })()

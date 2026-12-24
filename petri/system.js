@@ -2,7 +2,7 @@
 // All chance comes from store.prng, so a list of actions with their ticks replays a match exactly.
 ;(function() {
     'use strict'
-    var C = petriConfig, D = petriDish, R = petriRules, B = petriBattle, E = petriBreed
+    var C = petriConfig, D = petriDish, R = petriRules, B = petriBattle
 
     // Visual layers read these records; rules never do.
     function emit(g, kind, data) {
@@ -13,45 +13,29 @@
     function chance() { return store.prng.next(0, 9999) / 10000 }
     // One of the keys of { key: chance }.
     function roll(odds) { var k = Object.keys(odds), left = chance(), i = 0; while (i < k.length - 1 && left >= odds[k[i]]) left -= odds[k[i++]]; return Number(k[i]) }
-    function free(cells) { return cells.map(function(m, i) { return m ? -1 : i }).filter(function(i) { return i >= 0 }) }
-    function plant(g, p, cell, c, v, how) {
-        var pl = g.players[p]
-        pl.cells[cell] = { id: ++g.nextId, v: v, c: c }
-        pl.best = Math.max(pl.best, v)
-        emit(g, 'sprout', { o: p, cell: cell, c: c, v: v, how: how })
-    }
+    function earn(pl, c, n) { var was = pl.drops[c]; pl.drops[c] = Math.min(C.drops.max, was + n); return pl.drops[c] - was }
 
     function create(mode, level) {
         var g = {
             phase: 'play', mode: mode === 'room' ? 'room' : 'solo', level: level || 0, mood: store.prng.next(0, 999), time: 0, round: 0, stage: 'grow', left: C.patience, victor: -1,
-            bases: C.bases.slice(), nextId: 0, tiles: [], units: [], vials: [], throws: [], players: [], drop: 0, spore: 0, spores: 0, log: [], winner: null, cause: '', events: [], eventId: 0
+            bases: C.bases.slice(), nextId: 0, tiles: [], units: [], vials: [], throws: [], players: [], drop: 0, sprout: 0, rotted: false, log: [], winner: null, cause: '', events: [], eventId: 0
         }
-        // Every hex has the colour of its mushrooms. The colours are new in every match and mirrored for both sides.
-        var bag = []
-        while (bag.length < R.CELLS.length / 2) bag = bag.concat(C.primaries)
-        R.CELLS.forEach(function(at, i) { g.tiles.push({ id: i, x: at.x, z: at.z, kind: g.bases.indexOf(i) >= 0 ? 'mother' : 'soil', c: 0, owner: -1, food: C.food.portions, mold: 0 }) })
-        g.tiles.forEach(function(t, i) {
-            if (t.kind !== 'soil' || i > R.mirror(i)) return
-            var c = bag.splice(store.prng.next(0, bag.length - 1), 1)[0]
-            t.c = g.tiles[R.mirror(i)].c = c
-        })
+        R.CELLS.forEach(function(at, i) { g.tiles.push({ id: i, x: at.x, z: at.z, kind: g.bases.indexOf(i) >= 0 ? 'mother' : 'soil', c: 0, food: 0, life: 0, mold: 0 }) })
         g.bases.forEach(function(id, p) {
-            g.tiles[id].owner = p
-            g.players.push({ cells: [], heat: 0.5, food: 0, hp: C.mother, best: 2, wins: 0, mixes: 0, strains: {}, kin: [], offer: null, gifts: null, ready: false, ice: 1 })
-            for (var i = 0; i < C.dishSize * C.dishSize; i++) g.players[p].cells.push(null)
-            g.players[p].food = Math.round(C.food.start * R.share(g, p))
+            var pl = { cells: [], drops: { 1: 0, 2: 0, 4: 0 }, hp: C.mother, best: C.startWith, wins: 0, eaten: 0, strains: {}, offer: null, ready: false, ice: 1, lamp: null }
+            for (var i = 0; i < C.dishSize * C.dishSize; i++) pl.cells.push(null)
+            g.players.push(pl)
+            allow(g, p, C.drops.start)
         })
-        // The same handful for both, on the same cells.
-        for (var i = 0; i < C.startWith; i++) {
-            var cell = pick(free(g.players[0].cells)), c = C.primaries[i % 3], v = i % 2 ? 4 : 2
-            plant(g, 0, cell, c, v, 'start'); plant(g, 1, cell, c, v, 'start')
-        }
+        // One small mushroom of every colour, the same for both.
+        C.primaries.forEach(function(c) { [0, 1].forEach(function(p) { plant(g, p, { v: C.startWith, c: c }, -1) }) })
+        feed(g, C.food.pairs)
+        g.players.forEach(function(pl) { offer(g, pl) })
         note(g)
         return g
     }
-    // The lab journal: hexes of both sides from time to time.
-    function note(g) { g.log.push([R.land(g, 0), R.land(g, 1), R.rotten(g)]) }
-
+    // The lab journal: the health of both mothers and the hexes of mold.
+    function note(g) { g.log.push([g.players[0].hp, g.players[1].hp, R.rotten(g)]) }
     function finish(g, winner, cause) {
         note(g)
         g.phase = 'over'
@@ -60,47 +44,54 @@
         emit(g, 'over', { winner: winner })
     }
 
-    // ---------- growth ----------
-    // Three spores to choose from, never two equal ones and never all of one colour. In the cold they are still frozen.
+    // ---------- my dish ----------
+    // `n` drops of every colour; a beginner's rival gets only a share of them.
+    function allow(g, p, n) {
+        var all = Math.round(n * 3 * R.share(g, p)), from = store.prng.next(0, 2)
+        for (var i = 0; i < all; i++) earn(g.players[p], C.primaries[(from + i) % 3], 1)
+    }
+    function plant(g, p, one, i) {
+        var pl = g.players[p], id = ++g.nextId, r = D.add(pl.cells, one.v, one.c, id)
+        pl.cells = r.cells
+        pl.best = Math.max(pl.best, r.v)
+        emit(g, 'sprout', { o: p, i: i, unit: id, c: one.c, v: one.v, cell: r.cell, path: r.path, kicked: r.kicked })
+    }
+    // Three different ones by chance. While there are drops, two of them can be bought if possible, so nobody gets stuck.
     function offer(g, pl) {
-        var k = R.climate(pl.heat), list = []
-        while (list.length < C.offers) {
-            var c = chance() < C.rare ? pick([3, 5, 6]) : pick(C.primaries), v = roll(k.odds)
-            if (list.some(function(x) { return x.c === c && x.v === v }) || list.length === 2 && list.every(function(x) { return x.c === c })) continue
-            list.push({ c: c, v: v })
+        var list = [], odds = C.odds[Math.min(C.odds.length - 1, g.round)], rich = C.primaries.filter(function(c) { return pl.drops[c] > 0 }), flask = false, i, one
+        function draw(c) { return { v: roll(odds) * (R.bits(c).length > 1 ? 2 : 1), c: c, strain: '' } }
+        function same(x) { return list.some(function(y) { return y.c === x.c && y.v === x.v && y.strain === x.strain }) }
+        for (i = 0; list.length < C.offers && i < 60; i++) {
+            if (g.round && !flask && chance() < C.flask) { flask = true; list.push({ v: 0, c: 0, strain: pick(Object.keys(C.strains)) }); continue }
+            one = draw(chance() < C.mix ? pick([3, 5, 6]) : pick(C.primaries))
+            if (!same(one)) list.push(one)
         }
-        pl.offer = { id: ++g.nextId, count: k.count, wait: k.wait, list: list, cells: [] }
-        if (!pl.offer.wait) aim(pl)
+        for (i = 0; rich.length && i < 12 && list.filter(function(x) { return R.can(pl, x) }).length < 2; i++) {
+            one = draw(pick(rich))
+            // In a full dish only a bigger one finds a place.
+            if (!R.can(pl, one)) one.v = Math.max(one.v, pl.cells[D.weakest(pl.cells)].v)
+            var bad = list.findIndex(function(x) { return !R.can(pl, x) })
+            if (!same(one)) list[bad] = one
+        }
+        pl.offer = { id: ++g.nextId, list: list }
     }
-    // The cells are marked before the choice, so one can count ahead.
-    function aim(pl) {
-        var open = free(pl.cells)
-        pl.offer.cells = []
-        while (open.length && pl.offer.cells.length < pl.offer.count) pl.offer.cells.push(open.splice(store.prng.next(0, open.length - 1), 1)[0])
-    }
-    // Two different mutations and an exchange of mushrooms for a mushroom.
-    function gifts(g, pl) {
-        var keys = Object.keys(C.strains), out = []
-        while (out.length < 2) out.push({ id: ++g.nextId, strain: keys.splice(store.prng.next(0, keys.length - 1), 1)[0], price: [], give: null })
-        var one = { id: ++g.nextId, strain: '', price: [], give: { v: chance() < C.swap[0][1] ? C.swap[0][0] : C.swap[1][0], c: pick([6, 5, 3, 7]) } }
-        while (one.price.length < (one.give.v > C.swap[0][0] ? C.price : C.price - 1)) one.price.push(pick(C.primaries))
-        one.price.sort()
-        pl.gifts = out.concat(one)
-    }
-    // A new step of a class and a secret set are announced when they gather in the dish.
-    function gather(g) {
-        g.players.forEach(function(pl, p) {
-            var now = E.kin(pl.cells)
-            now.forEach(function(k) { if (C.sets[k] ? pl.kin.indexOf(k) < 0 : E.level(pl.kin, k[0]) < Number(k[2])) emit(g, 'kin', { o: p, key: k }) })
-            pl.kin = now
-        })
+    // New food in `n` mirrored pairs of clean hexes, as many of every colour.
+    function feed(g, n) {
+        var free = R.soil(g).filter(function(t) { var m = g.tiles[R.mirror(t.id)]; return t.id < m.id && !t.food && !t.mold && !m.food && !m.mold }), bag = []
+        while (n-- > 0 && free.length) {
+            var t = free.splice(store.prng.next(0, free.length - 1), 1)[0]
+            if (!bag.length) bag = C.primaries.slice()
+            var c = bag.splice(store.prng.next(0, bag.length - 1), 1)[0]
+            // Both hexes of a pair spoil at the same second of the fight.
+            var life = store.prng.next(C.food.life[0] * 10, C.food.life[1] * 10) / 10
+            ;[t, g.tiles[R.mirror(t.id)]].forEach(function(x) { x.c = c; x.food = 1; x.life = life; emit(g, 'food', { tile: x.id }) })
+        }
     }
 
     // ---------- the fight ----------
-    // Everybody jumps out of the dishes and stands on the field as in the dish.
+    // Everybody jumps out of the dishes and stands on the field as in the dish. Rotten hexes get up too.
     function deploy(g) {
-        gather(g)
-        g.stage = 'fight'; g.left = C.fight.time; g.units = []; g.vials = []; g.throws = []; g.victor = -1; g.over = false
+        g.stage = 'fight'; g.left = C.fight.time; g.units = []; g.vials = []; g.throws = []; g.victor = -1; g.over = false; g.sprout = 0
         g.drop = store.prng.next(C.vial.first[0] * 10, C.vial.first[1] * 10) / 10
         emit(g, 'stage', { key: 'fight', round: g.round })
         var count = [0, 0]
@@ -110,28 +101,25 @@
             emit(g, 'send', { o: p, cell: cell, unit: enter(g, p, m, at.x, at.z, m.id) })
             if (pl.strains.twin && ++count[p] % Math.max(1, 4 - pl.strains.twin) === 0) emit(g, 'send', { o: p, cell: cell, unit: enter(g, p, m, at.x + 0.4, at.z, 0) })
         })
-        g.players.forEach(function(pl, p) {
-            pl.ready = false
-            pl.ice = 1
-            pl.kin.forEach(function(k) {
-                var set = C.sets[k]
-                if (set && set.frost) g.units.forEach(function(w) { if (w.o !== p) w.frost = Math.max(w.frost, set.frost) })
-                if (set && set.rain) shower(g, p, set.rain, 0, p ? -4 : 4)
-            })
-        })
+        R.soil(g).forEach(function(t) { if (t.mold > 0) rise(g, t) })
+        g.players.forEach(function(pl) { pl.ready = false; pl.ice = 1 })
     }
-    // `home` ties a fighter to its place in the dish.
+    // A rotten hex gets up as a lump of mold.
+    function rise(g, t) { enter(g, B.MOLD, { v: C.mold.size[g.round], c: 0 }, t.x, t.z, t.id) }
+    // Food that has lain too long goes bad: in a fight it gets up at once, after it in the next one.
+    function rot(g, t, now) { t.food = 0; t.mold = 0.05; emit(g, 'rot', { tile: t.id }); if (now) rise(g, t) }
+    // `home` ties a fighter to its place in the dish, mold to its hex.
     function enter(g, p, m, x, z, home) { var u = B.enlist(g, p, m.v, m.c, x, z); u.home = home; return u.id }
-    // A mushroom rain: helpers for one fight.
-    function shower(g, p, n, x, z) {
-        for (var i = 0; i < n; i++) { var a = i / n * 6.283, u = B.enlist(g, p, C.grown, pick(C.primaries), x + Math.cos(a) * 1.4, z + Math.sin(a) * 1.4); R.inside(u); emit(g, 'send', { o: p, cell: -1, unit: u.id }) }
+    // A mushroom rain: helpers for one fight, as big as the smallest one in the dish.
+    function shower(g, p, n, x, z, v) {
+        for (var i = 0; i < n; i++) { var a = i / n * 6.283, u = B.enlist(g, p, v, pick(C.primaries), x + Math.cos(a) * 1.4, z + Math.sin(a) * 1.4); R.inside(u); emit(g, 'send', { o: p, cell: -1, unit: u.id }) }
     }
     // Whoever reaches a vial first gets a surprise.
     function crack(g, u, vial) {
-        var name = pick(C.surprises), mine = g.units.filter(function(w) { return w.o === u.o })
+        var name = pick(C.surprises), mine = g.units.filter(function(w) { return w.o === u.o }), low = Math.min.apply(null, mine.map(function(w) { return w.v }))
         g.vials = g.vials.filter(function(v) { return v !== vial })
-        if (name === 'rain') shower(g, u.o, C.vial.rain, u.x, u.z)
-        if (name === 'double') { var low = Math.min.apply(null, mine.map(function(w) { return w.v })); mine.forEach(function(w) { if (w.v === low) { w.v *= 2; w.n *= 2 } }) }
+        if (name === 'rain') shower(g, u.o, C.vial.rain, u.x, u.z, Math.max(4, low))
+        if (name === 'double') mine.forEach(function(w) { if (w.v === low) { w.v *= 2; w.n *= 2 } })
         if (name === 'giant') { u.v *= 2; u.n = u.v }
         if (name === 'clone') B.enlist(g, u.o, u.v, u.c, u.x + 0.4, u.z).n = u.n
         if (name === 'frost') g.units.forEach(function(w) { if (w.o !== u.o) w.frost = C.vial.frost })
@@ -148,72 +136,62 @@
         })
         if (g.drop > 0 && (g.drop -= dt) <= 0) { var spot = pick(R.soil(g).filter(function(t) { return Math.abs(t.z) < C.hex })); g.vials.push({ id: ++g.nextId, tile: spot.id }); emit(g, 'vial', { tile: spot.id }) }
         g.vials.slice().forEach(function(v) {
-            var t = g.tiles[v.tile], u = g.units.find(function(w) { return w.n > 0 && w.frost <= 0 && Math.hypot(w.x - t.x, w.z - t.z) < 0.85 })
+            var t = g.tiles[v.tile], u = g.units.find(function(w) { return w.o < 2 && w.n > 0 && w.frost <= 0 && Math.hypot(w.x - t.x, w.z - t.z) < 0.85 })
             if (u) crack(g, u, v)
         })
-        if (Math.floor(g.left / 3) !== Math.floor((g.left - dt) / 3)) note(g)
+        R.soil(g).forEach(function(t) { if (t.food > 0 && (t.life -= dt) <= 0) rot(g, t, true) })
+        // More food comes up while they fight, so the warm place keeps changing.
+        if (g.sprout < C.food.later && C.fight.time - g.left >= C.food.first + g.sprout * C.food.every) { g.sprout++; feed(g, 1) }
         g.left -= dt
         var alive = [0, 1].map(function(p) { return g.units.some(function(u) { return u.o === p }) })
         if (!g.over && !(alive[0] && alive[1])) {
             g.over = true
-            g.victor = alive[0] ? 0 : alive[1] ? 1 : -1
-            g.left = Math.min(g.left, g.victor < 0 ? 0.8 : C.fight.rout)
-            emit(g, 'rout', { o: g.victor })
+            g.left = Math.min(g.left, alive[0] || alive[1] ? C.fight.rout : 0.8)
+            emit(g, 'rout', { o: alive[0] ? 0 : alive[1] ? 1 : -1 })
         }
+        // Nobody to fight and nothing to eat: no need to wait.
+        if (g.over && !R.soil(g).some(function(t) { return t.food > 0 }) && !g.units.some(function(u) { return u.o === B.MOLD })) g.left = Math.min(g.left, 0.8)
         if (g.left <= 0) settle(g)
     }
-    // The survivors leap on the mother of the beaten side; then the mold comes.
+    // Whoever has more left leaps on the rival's mother with everything that is over. Then the leftovers rot.
     function settle(g) {
+        var sum = [0, 1].map(function(p) { return g.units.reduce(function(s, u) { return s + (u.o === p ? u.n : 0) }, 0) }), harm = Math.ceil(Math.abs(sum[0] - sum[1]) * C.fight.harm - 1e-9)
+        g.victor = harm ? sum[0] > sum[1] ? 0 : 1 : -1
         if (g.victor >= 0) {
-            var harm = Math.ceil(g.units.reduce(function(s, u) { return s + u.n }, 0) * C.fight.harm), foe = g.players[1 - g.victor]
             // A hurt mother cries: her tears are drops for the beaten side.
-            var tears = Math.min(C.food.max - foe.food, Math.floor(harm / C.food.tears))
+            var foe = g.players[1 - g.victor], tears = []
             foe.hp = Math.max(0, foe.hp - harm)
-            foe.food += tears
+            C.primaries.forEach(function(c) { for (var n = earn(foe, c, C.drops.tears); n > 0; n--) tears.push(c) })
             emit(g, 'leap', { o: g.victor, harm: harm, tears: tears })
             if (foe.hp <= 0) { finish(g, g.victor, 'mother'); return }
         }
-        g.stage = 'mold'; g.left = C.after.time; g.vials = []; g.throws = []; g.spores = C.mold.spores[g.round]; g.spore = 1.2
+        g.stage = 'mold'; g.left = C.after.time; g.vials = []; g.throws = []; g.rotted = false
+        g.players.forEach(function(pl) { pl.lamp = null })
         emit(g, 'stage', { key: 'mold', round: g.round })
     }
 
-    // ---------- mold and harvest ----------
-    // A spore of mold lands where nobody eats, most often next to the mold that is already there.
-    function rot(g) {
-        var bare = R.soil(g).filter(function(t) { return !t.mold && (t.owner < 0 || t.food <= 0) && !g.units.some(function(u) { return Math.hypot(u.x - t.x, u.z - t.z) < C.hex }) })
-        var next = bare.filter(function(t) { return g.tiles.some(function(w) { return w.mold > 0.4 && R.beside(t, w) }) })
-        if (!bare.length) return
-        var t = pick(next.length && chance() < C.mold.creep ? next : bare)
-        t.mold = 0.05
-        emit(g, 'mold', { tile: t.id, o: t.owner })
-        t.owner = -1
-    }
-    // As in Catan: one colour is drawn, and every hex of it pays its owner a drop and loses a portion.
-    function harvest(g) {
-        var c = pick(C.primaries), gain = g.players.map(function(pl, p) { return R.income(g, p, c) })
-        g.players.forEach(function(pl, p) { pl.food = Math.min(C.food.max, pl.food + gain[p]) })
-        emit(g, 'harvest', { c: c, gain: gain })
-        R.soil(g).forEach(function(t) { if (t.c === c && t.owner >= 0 && t.food > 0) t.food-- })
-    }
+    // ---------- the leftovers ----------
     function aftermath(g, dt) {
-        var last = g.round === C.rounds - 1, was = g.left
         g.left -= dt
-        if (g.spores > 0 && (g.spore -= dt) <= 0) { g.spores--; g.spore += C.mold.every; rot(g) }
-        if (!last && was > C.after.harvest && g.left <= C.after.harvest) harvest(g)
-        if (g.left > (last ? C.after.harvest : 0)) return
-        if (last) { count(g); return }
+        if (!g.rotted && g.left <= C.after.rot) {
+            g.rotted = true
+            R.soil(g).forEach(function(t) { if (t.food > 0) rot(g, t) })
+        }
+        if (g.left > 0) return
+        if (R.rotten(g) >= C.mold.limit) { finish(g, -1, 'mold'); return }
+        if (g.round === C.rounds - 1) {
+            var a = g.players[0].hp, b = g.players[1].hp
+            finish(g, a === b ? -1 : a > b ? 0 : 1, 'time')
+            return
+        }
         note(g)
         g.round++
         g.stage = 'grow'; g.left = C.patience
-        emit(g, 'stage', { key: 'grow', round: g.round })
         g.units = []
-        g.players.forEach(function(pl) { gifts(g, pl) })
-    }
-    // Nobody fell: hexes decide, then the health of the mothers.
-    function count(g) {
-        var a = g.players[0], b = g.players[1], x = R.land(g, 0) * 1000 + a.hp, y = R.land(g, 1) * 1000 + b.hp
-        if (R.rotten(g) > Math.max(R.land(g, 0), R.land(g, 1))) finish(g, -1, 'mold')
-        else finish(g, x === y ? -1 : x > y ? 0 : 1, 'time')
+        emit(g, 'stage', { key: 'grow', round: g.round })
+        g.players.forEach(function(pl, p) { allow(g, p, C.drops.round); for (var i = 0; i < (pl.strains.dew || 0); i++) C.primaries.forEach(function(c) { earn(pl, c, 1) }) })
+        feed(g, C.food.pairs)
+        g.players.forEach(function(pl) { offer(g, pl) })
     }
 
     // Continuous part: called once per store.tick() with a fixed step.
@@ -221,22 +199,26 @@
         var g = store.state.petri
         if (!g || g.phase !== 'play') return
         g.time += dt
-        g.tiles.forEach(function(t) { if (t.mold > 0 && g.stage !== 'fight') t.mold = Math.min(1, t.mold + dt / C.mold.grow) })
+        g.tiles.forEach(function(t) { if (t.mold > 0) t.mold = Math.min(1, t.mold + dt / C.mold.grow) })
         if (g.stage === 'fight') { battle(g, dt); return }
         if (g.stage === 'mold') { aftermath(g, dt); return }
-        gather(g)
         var a = g.players[0], b = g.players[1]
         // Friends do not wait for each other for ever.
         if (g.mode === 'room' && a.ready !== b.ready && (g.left -= dt) <= 0) a.ready = b.ready = true
         if (a.ready && b.ready) deploy(g)
     }
 
-    function on(type, turn, fn) {
+    function on(type, fn) {
         store.register(type, function(state, a) {
             var g = state.petri
-            if (g.phase !== 'play' || !a || !g.players[a.o] || turn && turn.indexOf(R.turn(g, a.o)) < 0) return
-            fn(g, g.players[a.o], a)
+            if (g.phase === 'play' && a && g.players[a.o]) fn(g, g.players[a.o], a)
         }, 'petri')
+    }
+    function place(a) {
+        if (!isFinite(a.x) || !isFinite(a.z) || a.x === null || a.z === null) return null
+        var spot = { x: Number(a.x), z: Number(a.z) }
+        R.inside(spot)
+        return spot
     }
 
     function init() {
@@ -245,50 +227,38 @@
         // A friend's browser receives whole states from the host and never computes rules itself.
         store.register('P_ROOM_STATE', function(state, a) { if (a && a.game) state.petri = a.game }, 'petri')
 
-        // A push moves everything, fuses equal numbers, drinks a drop and wakes new spores.
-        on('P_SLIDE', ['slide'], function(g, pl, a) {
-            if (D.DIRS.indexOf(a.dir) < 0) return
-            var r = D.slide(pl.cells, a.dir)
-            if (!r.changed) return
-            pl.food--
-            pl.cells = r.cells
-            r.merges.forEach(function(m) { pl.best = Math.max(pl.best, m.v); if (m.mixed) pl.mixes++ })
-            emit(g, 'slide', { o: a.o, moves: r.moves, merges: r.merges })
-            if (!pl.offer) offer(g, pl)
-            else if (--pl.offer.wait <= 0) { pl.offer.wait = 0; aim(pl) }
+        // Poke one of three: it costs its drops, hops into the dish, and three new ones come.
+        on('P_PICK', function(g, pl, a) {
+            var one = R.turn(g, a.o) === 'pick' && pl.offer.list[a.i]
+            if (!one || !R.can(pl, one)) return
+            R.price(one).forEach(function(c) { pl.drops[c]-- })
+            if (one.strain) { pl.strains[one.strain] = (pl.strains[one.strain] || 0) + 1; emit(g, 'potion', { o: a.o, i: a.i, strain: one.strain }) }
+            else plant(g, a.o, one, a.i)
+            offer(g, pl)
         })
-        // One of three: a mushroom while growing, a gift at the beginning of a round.
-        on('P_PICK', ['pick', 'gift'], function(g, pl, a) {
-            if (!pl.gifts) {
-                var one = pl.offer.list[a.i], where = pl.offer
-                if (!one) return
-                pl.offer = null
-                emit(g, 'choose', { o: a.o, i: a.i, cells: where.cells })
-                where.cells.forEach(function(cell) { plant(g, a.o, cell, one.c, one.v, 'pick') })
-                if (where.cells.length < where.count) emit(g, 'spill', { o: a.o, c: one.c, v: one.v })
-                return
-            }
-            var gift = pl.gifts[a.i], paid = gift && (gift.strain ? [] : E.pay(pl.cells, gift.price))
-            if (!paid) return
-            var gone = paid.map(function(cell) { return { cell: cell, id: pl.cells[cell].id, c: pl.cells[cell].c } })
-            paid.forEach(function(cell) { pl.cells[cell] = null })
-            pl.gifts = null
-            emit(g, 'gift', { o: a.o, i: a.i, strain: gift.strain, give: gift.give, paid: gone })
-            if (gift.strain) pl.strains[gift.strain] = (pl.strains[gift.strain] || 0) + 1
-            else plant(g, a.o, paid[0], gift.give.c, gift.give.v, 'swap')
+        // Two places of the dish change their mushrooms.
+        on('P_MOVE', function(g, pl, a) {
+            if (g.stage !== 'grow' || pl.ready || a.a === a.b || !pl.cells[a.a] || pl.cells[a.b] === undefined) return
+            var m = pl.cells[a.a]
+            pl.cells[a.a] = pl.cells[a.b]
+            pl.cells[a.b] = m
+            emit(g, 'move', { o: a.o })
         })
-        on('P_READY', ['ready'], function(g, pl, a) { pl.ready = true; emit(g, 'ready', { o: a.o }) })
-        // The only gesture in a fight: a flask of ice, one per round.
-        on('P_THROW', null, function(g, pl, a) {
-            if (g.stage !== 'fight' || pl.ice < 1 || !isFinite(a.x) || !isFinite(a.z) || a.x === null || a.z === null) return
-            var spot = { x: Number(a.x), z: Number(a.z) }
-            R.inside(spot)
+        on('P_READY', function(g, pl, a) { if (R.turn(g, a.o) !== 'wait') { pl.ready = true; emit(g, 'ready', { o: a.o }) } })
+        // Warmth: the lamp stands where I point, before a fight and in it.
+        on('P_LAMP', function(g, pl, a) {
+            var spot = g.stage !== 'mold' && place(a)
+            if (!spot) return
+            pl.lamp = { id: ++g.nextId, x: spot.x, z: spot.z }
+            emit(g, 'lamp', { o: a.o, x: spot.x, z: spot.z })
+        })
+        // Cold: one flask of ice in a fight.
+        on('P_THROW', function(g, pl, a) {
+            var spot = g.stage === 'fight' && pl.ice > 0 && place(a)
+            if (!spot) return
             pl.ice--
             g.throws.push({ o: a.o, x: spot.x, z: spot.z, left: C.ice.fly })
             emit(g, 'throw', { o: a.o, x: spot.x, z: spot.z })
-        })
-        on('P_HEAT', null, function(g, pl, a) {
-            if (typeof a.heat === 'number' && a.heat >= 0 && a.heat <= 1) pl.heat = Math.round(a.heat * 2) / 2
         })
     }
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>SMASH ROOM: война в чашке Петри</title>
-<link rel="stylesheet" href="petri/style.css?v=35">
+<link rel="stylesheet" href="petri/style.css?v=36">
 </head>
 <body>
 <section id="setup">
@@ -24,34 +24,25 @@
     <canvas id="scene-canvas"></canvas>
     <canvas id="scene-labels" aria-hidden="true"></canvas>
   </section>
-  <nav id="tools"><button type="button" id="help" aria-label="Краски и правила">?</button></nav>
+  <nav id="tools"><button type="button" id="help" aria-label="Правила">?</button></nav>
   <div id="clock"><b id="phase"></b> <span id="left"></span><i id="rounds" aria-hidden="true"></i></div>
   <p id="say" aria-live="polite" hidden></p>
-  <label id="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M12 6 9.5 3.5M12 6l2.5-2.5M12 18l-2.5 2.5M12 18l2.5 2.5"/></svg><input type="range" id="degrees" min="0" max="2" step="1" value="1" aria-label="Температура твоей чашки" aria-valuetext="Тепло: растут по одному"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.500"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M5 19l1.700-1.700M17.300 6.700 19 5"/></svg></label>
-  <ul id="classes" aria-label="Классы в твоей чашке" hidden><li class="red"><b></b></li><li class="blue"><b></b></li><li class="yellow"><b></b></li></ul>
-  <div id="choice" role="group" aria-label="Выбери одного из трёх" hidden><button type="button"><b></b><span></span></button><button type="button"><b></b><span></span></button><button type="button"><b></b><span></span></button></div>
-  <button type="button" id="fight" class="main" hidden>В бой!</button>
-  <div class="sr">
-    <button type="button" id="go-left">Сдвинуть чашку влево</button><button type="button" id="go-up">Сдвинуть чашку вверх</button><button type="button" id="go-down">Сдвинуть чашку вниз</button><button type="button" id="go-right">Сдвинуть чашку вправо</button>
-  </div>
+  <div id="choice" role="group" aria-label="Ткни одного из трёх" hidden><button type="button"><b></b><span></span></button><button type="button"><b></b><span></span></button><button type="button"><b></b><span></span></button></div>
+  <button type="button" id="fight" hidden>В бой!</button>
+  <button type="button" id="ice" aria-label="Лёд: заморозить чужих" aria-pressed="false" hidden></button>
 </main>
 
 <dialog id="rules" closedby="any" aria-labelledby="rules-title">
-  <h2 id="rules-title" tabindex="-1" autofocus>Смахни, выбери, выпусти</h2>
+  <h2 id="rules-title" tabindex="-1" autofocus>Ткни, сложи, выпусти</h2>
   <ul class="how">
-    <li><b>Смахни</b> чашку: одинаковые срастутся. Сдвиг стоит каплю.</li>
-    <li><b>Выбери</b> одного из трёх: он прыгнет на светлую клетку.</li>
-    <li><b>В бой!</b> Вся чашка дерётся тем же строем: верхний ряд впереди. Потом все вернутся домой.</li>
-    <li><b>Займи соты:</b> они приносят капли. Победит тот, кто свалит чужую грибницу или займёт больше сот.</li>
+    <li><b>Ткни</b> гриб: он прыгнет в чашку за каплю своего цвета.</li>
+    <li><b>Сложи:</b> два одинаковых сами станут одним, вдвое больше.</li>
+    <li><b>Выпусти:</b> грибы дерутся сами. Ткни в поле, и они побегут на тепло, там они быстрее. Лёд морозит чужих.</li>
+    <li><b>Съешь поле:</b> цветная еда даёт капли. Несъеденное протухнет, встанет и начнёт кусаться.</li>
   </ul>
-  <p>Цвет гриба это его класс. Чем больше набрал одного цвета, тем сильнее весь класс. Смесь состоит сразу в двух.</p>
-  <ul id="recipes" aria-label="Классы и смеси"></ul>
-  <details>
-    <summary>Секретные наборы и мои мутации</summary>
-    <p>Собери в чашке таких вместе, каждый от восьмёрки.</p>
-    <ul id="kin"></ul>
-    <p id="strains"></p>
-  </details>
+  <p>Кто выжил в драке, бьёт чужую грибницу. Через семь кругов побеждает та, что здоровее.</p>
+  <ul id="kinds" aria-label="Кто есть кто и сколько стоит"></ul>
+  <p id="strains" hidden></p>
   <div class="foot"><button type="button" class="close main">Играть дальше</button><button type="button" id="music-toggle"></button></div>
 </dialog>
 
@@ -67,33 +58,33 @@
   <button type="button" id="again" class="main">Ещё партию</button>
 </dialog>
 
-<script src="store/store.js?v=35"></script>
-<script src="vendor/peerjs-1.5.5.min.js?v=35"></script>
-<script src="nursery/config.js?v=35"></script>
-<script src="nursery/icons.js?v=35"></script>
-<script src="nursery/music.js?v=35"></script>
-<script src="petri/config.js?v=35"></script>
-<script src="petri/dish.js?v=35"></script>
-<script src="petri/rules.js?v=35"></script>
-<script src="petri/breed.js?v=35"></script>
-<script src="petri/battle.js?v=35"></script>
-<script src="petri/system.js?v=35"></script>
-<script src="petri/bot.js?v=35"></script>
-<script src="petri/fluid.js?v=35"></script>
-<script src="petri/shade.js?v=35"></script>
-<script src="petri/clay.js?v=35"></script>
-<script src="petri/gl.js?v=35"></script>
-<script src="petri/models.js?v=35"></script>
-<script src="petri/hero.js?v=35"></script>
-<script src="petri/lab.js?v=35"></script>
-<script src="petri/bar.js?v=35"></script>
-<script src="petri/sound.js?v=35"></script>
-<script src="petri/field.js?v=35"></script>
-<script src="petri/title.js?v=35"></script>
-<script src="petri/view.js?v=35"></script>
-<script src="petri/room.js?v=35"></script>
-<script src="petri/journal.js?v=35"></script>
-<script src="petri/ui.js?v=35"></script>
-<script src="petri/main.js?v=35"></script>
+<script src="store/store.js?v=36"></script>
+<script src="vendor/peerjs-1.5.5.min.js?v=36"></script>
+<script src="nursery/config.js?v=36"></script>
+<script src="nursery/icons.js?v=36"></script>
+<script src="nursery/music.js?v=36"></script>
+<script src="petri/config.js?v=36"></script>
+<script src="petri/dish.js?v=36"></script>
+<script src="petri/rules.js?v=36"></script>
+<script src="petri/battle.js?v=36"></script>
+<script src="petri/system.js?v=36"></script>
+<script src="petri/bot.js?v=36"></script>
+<script src="petri/fluid.js?v=36"></script>
+<script src="petri/shade.js?v=36"></script>
+<script src="petri/clay.js?v=36"></script>
+<script src="petri/gl.js?v=36"></script>
+<script src="petri/models.js?v=36"></script>
+<script src="petri/hero.js?v=36"></script>
+<script src="petri/lab.js?v=36"></script>
+<script src="petri/bar.js?v=36"></script>
+<script src="petri/sound.js?v=36"></script>
+<script src="petri/field.js?v=36"></script>
+<script src="petri/bowl.js?v=36"></script>
+<script src="petri/title.js?v=36"></script>
+<script src="petri/view.js?v=36"></script>
+<script src="petri/room.js?v=36"></script>
+<script src="petri/journal.js?v=36"></script>
+<script src="petri/ui.js?v=36"></script>
+<script src="petri/main.js?v=36"></script>
 </body>
 </html>
