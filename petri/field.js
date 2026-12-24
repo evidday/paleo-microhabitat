@@ -248,10 +248,12 @@
         var y = s.y = (s.y || 0) + (hill(s.x, s.z, g) - (s.y || 0)) * 0.25, x = s.x + p.x, z = s.z + p.z
         gl.mark(kit.disc, { pos: [x + 0.05, y + 0.02, z + 0.05], scale: big * (0.78 - Math.min(0.4, p.y * 0.3)), mul: [0.02, 0.02, 0.03], alpha: 0.55 * (1 - Math.min(0.7, p.y * 0.8)), soft: true })
         var gifts = g.players[u.o].strains, warm = !truce && !frozen && petriRules.lit(g.players[u.o].lamp, u)
+        // Gloves and springs need the size of their owner, so they come after it is known.
+        Object.assign(p, { side: side, c: u.c, v: u.v, x: x, y: y + p.y * big, z: z, scale: big, lean: 0.48 + p.lean, fine: big * env.scale() > 92, flash: frozen ? 0.25 : Math.max(p.flash || 0, warm ? 0.10 : 0), mul: frozen ? [0.75, 0.9, 1] : undefined })
         petriBar.gloves(gifts, p)
-        H.draw(Object.assign(p, { side: side, c: u.c, v: u.v, x: x, y: y + p.y * big, z: z, scale: big, lean: 0.48 + p.lean, fine: big * env.scale() > 92, flash: frozen ? 0.25 : Math.max(p.flash || 0, warm ? 0.10 : 0), mul: frozen ? [0.75, 0.9, 1] : undefined }))
+        H.draw(p)
         petriBar.dress(gifts, p)
-        if (u.c === 6) gl.body(kit.glow, { pos: [x + 0.22 * big, y + p.y * big + 1.62 * big, z - 0.38 * big], scale: big * (0.09 + (Math.sin(now / 37 + u.id) + 1) * 0.045), mul: [1, 0.8, 0.3], ghost: true })
+        if (u.c === 6) gl.body(kit.glow, { pos: [x + 0.22 * big, p.y + 1.62 * big, z - 0.38 * big], scale: big * (0.09 + (Math.sin(now / 37 + u.id) + 1) * 0.045), mul: [1, 0.8, 0.3], ghost: true })
         if (frozen) gl.glass(kit.ball, { pos: [x, y + big * 0.62, z], scale: big * 0.95, stretch: [1, 1.05, 1], mul: [0.6, 0.85, 1], frost: 0.6 })
         // Dizzy stars around the head of somebody badly beaten.
         if (!reduced && !frozen && u.n < u.v * 0.34) for (var i = 0; i < 3; i++) { var a = now / 260 + i * 2.09; gl.body(kit.star, { pos: [x + Math.cos(a) * 0.55 * big, y + 1.5 * big + Math.sin(now / 200 + i) * 0.05, z + Math.sin(a) * 0.40 * big - 0.35 * big], scale: 0.12 * big, roll: a, lean: 0.8, ghost: true }) }
